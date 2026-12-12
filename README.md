@@ -224,4 +224,4 @@ smoke tests. The wrapper is env-driven; no patches needed to reconfigure.
 - Model pack: **Apache-2.0** (Qwen4-35B-A3B quantized/repacked derivative; not
   an official Qwen release). Engine Basalt: **MIT**. DFlash2 drafter:
   **Apache-2.0** (RadixArk). CUDA base images: NVIDIA licenses.
-- This kit's own files: choose your license (MIT suggested).
+- This kit's own files: **MIT** (see `LICENSE`).
