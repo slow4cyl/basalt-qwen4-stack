@@ -4,7 +4,7 @@
 set -uo pipefail
 
 PREFIX="${PREFIX:-$HOME/basalt-stack}"
-IMAGE_TAG="basalt-qwen4:main-35b7a4bb"
+IMAGE_TAG="basalt-qwen4:main-e98ded51"
 CONTAINER="basalt-qwen4"
 
 FORCE=0

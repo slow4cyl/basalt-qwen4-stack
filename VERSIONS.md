@@ -4,17 +4,17 @@
 
 | component | pin | source | license |
 |---|---|---|---|
-| Engine | `jesdga95/basalt` @ `35b7a4bb4291dcfa26a311eb4f254dc009988467` (upstream main; `--version` prints v0.7.3 — never bumped) | github.com/jesdga95/basalt | MIT |
+| Engine | `jesdga95/basalt` @ `e98ded51ac173551e9512fbaabc67fb7473f9b80` (upstream main @ 2026-12-12 19:28 UTC; `--version` prints v0.7.3 — never bumped) | github.com/jesdga95/basalt | MIT |
 | Model pack | `Qwen4-35B-A3B-NVFP4.basalt`, 34,384,266,513 B (34.4 GB / 32.0 GiB) | HF `jesdga/Qwen4-35B-A3B-Basalt` | Apache-2.0 |
 | Pack sha256 | `09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0` | HF model card | — |
-| Image tag | `basalt-qwen4:main-35b7a4bb` (~5.89 GB) | built by install.sh | — |
+| Image tag | `basalt-qwen4:main-e98ded51` (~5.88 GB) | built by install.sh | — |
 | Build base | `nvidia/cuda:13.4.3-devel-ubuntu24.04` + `-runtime-ubuntu24.04` | Docker Hub | NVIDIA |
 | Build flags | `BASALT_MODELS=qwen4exp`, `CMAKE_CUDA_ARCHITECTURES=120` (sm_120a), Release | Dockerfile.qwen4 | — |
 | Drafter | DFlash2 bundled in pack (Q8_0/BF16 projections) — default on one card; pack also carries the 2026-12-07-updated MTP head | pack | Apache-2.0 |
 
 ## Wrapper defaults (qwen4.sh, campaign-verified)
 
-`IMAGE=basalt-qwen4:main-35b7a4bb` · `HOST=0.0.0.0` · `PORT=18185` ·
+`IMAGE=basalt-qwen4:main-e98ded51` · `HOST=0.0.0.0` · `PORT=18185` ·
 `MAX_CONTEXT=1048576` · `MAX_RUNNING=4` · `KV=nvfp4` · `KV_POOL=on` ·
 `VRAM_RESERVE_MIB=700` · `DRAFTER=dflash2` · `--spec 8 --suffix-draft 3` (engine
 defaults; normalization clamps spec to min(spec+2,8)) · `--ram-reserve-mib 2048` ·
@@ -47,6 +47,11 @@ do not "fix" it back).
   consistent in both bimodal states; new-config sd 943 vs old 5024 = tighter);
   single 550.4 and p64c 52,174 unaffected. Backup: qwen4.sh.bak-20261212-pre-prefill8192.
   auto:32768 remains AVOID (p64c ~-6%, three-run consistent).
+- **Engine main rebuild (2026-12-12 evening)**: pin bumped 35b7a4bb -> e98ded51.
+  Upstream dropped requirements.txt (venv now built by cmake via uv + uv.lock) —
+  Dockerfile.qwen4 mirrors their root Dockerfile; build path verified on capella
+  (image basalt-qwen4:main-e98ded51, swap healthy in 12 s, sanity request OK).
+  Gate suite skipped by user decision; next campaign run re-anchors determinism.
 
 ## Verified-on hardware (capella — reference, NOT required)
 

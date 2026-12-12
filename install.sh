@@ -16,7 +16,7 @@
 #
 # Downloads (public, permissive — see README "Licenses"):
 #   model pack   34.4 GB   Hugging Face jesdga/Qwen4-35B-A3B-Basalt (Apache-2.0)
-#   engine       ~100 MB   github.com/jesdga95/basalt @ 35b7a4bb (MIT)
+#   engine       ~100 MB   github.com/jesdga95/basalt @ e98ded51 (MIT)
 #   GSP firmware (only with --driver nvdriver): nvdriver-firmware release archive
 # Requires: Linux x86_64, Docker + NVIDIA container toolkit, an sm_120/121
 # Blackwell GPU, >= 50 GB free disk, curl or wget, git (build mode).
@@ -34,8 +34,8 @@ DRIVER=""
 YES=0
 
 ENGINE_REPO="https://github.com/jesdga95/basalt.git"
-ENGINE_SHA="35b7a4bb4291dcfa26a311eb4f254dc009988467"
-IMAGE_TAG="basalt-qwen4:main-35b7a4bb"
+ENGINE_SHA="e98ded51ac173551e9512fbaabc67fb7473f9b80"
+IMAGE_TAG="basalt-qwen4:main-e98ded51"
 CUDA_TAG="13.4.3"
 CONTAINER="basalt-qwen4"
 PACK_REPO="jesdga/Qwen4-35B-A3B-Basalt"

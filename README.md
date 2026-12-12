@@ -11,8 +11,8 @@ Nothing here needs capella's hardware, OS, or network.
 
 ## What you get
 
-- **Engine**: Basalt @ `35b7a4bb` (upstream `main`, MIT) built into
-  `basalt-qwen4:main-35b7a4bb` (~5.9 GB image). Heads-up: `--version` still
+- **Engine**: Basalt @ `e98ded51` (upstream `main` @ 2026-12-12, MIT) built into
+  `basalt-qwen4:main-e98ded51` (~5.9 GB image). Heads-up: `--version` still
   prints `v0.7.3` — upstream never bumped the version string on main; the
   image tag/sha is the identity.
 - **Model**: `Qwen4-35B-A3B-NVFP4.basalt` (34.4 GB, Apache-2.0) — weights,
@@ -79,7 +79,7 @@ printed, never auto-executed).
 | artifact | source | size | license |
 |---|---|---|---|
 | model pack | HF `jesdga/Qwen4-35B-A3B-Basalt` (sha256-verified: `09bc931b…7c0`) | 34.4 GB | Apache-2.0 |
-| engine source | GitHub `jesdga95/basalt` @ `35b7a4bb` | ~100 MB | MIT |
+| engine source | GitHub `jesdga95/basalt` @ `e98ded51` | ~100 MB | MIT |
 | build base (build mode) | Docker Hub `nvidia/cuda:13.4.3-devel/runtime-ubuntu24.04` | ~4 GB | NVIDIA |
 | GSP firmware (`--driver nvdriver` only) | GitHub `nvdriver/nvdriver-firmware` release archive (sha256-verified; default 580.178.04) | varies by version | NVIDIA blobs (repo: Other) |
 

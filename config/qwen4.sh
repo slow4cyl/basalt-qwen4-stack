@@ -8,8 +8,8 @@
 #   ./qwen4.sh logs      follow the server log
 #
 # Model pack: /home/goose/models/qwen4-basalt/Qwen4-35B-A3B-NVFP4.basalt
-# Image:      basalt-qwen4:main-35b7a4bb (DEFAULT since 2026-12-12 — Phase-2 A/B
-#             keep_main=yes; revert: IMAGE=basalt-qwen4:0.7.3 ./qwen4.sh restart)
+# Image:      basalt-qwen4:main-e98ded51 (DEFAULT since 2026-12-12 evening — rebuilt
+#             on upstream main; revert: IMAGE=basalt-qwen4:main-35b7a4bb or 0.7.3)
 #
 # Tunables (environment):
 #   HOST=0.0.0.0 PORT=18185 MAX_CONTEXT=1048576 KV=nvfp4
@@ -96,7 +96,7 @@
 
 set -euo pipefail
 
-IMAGE="${IMAGE:-basalt-qwen4:main-35b7a4bb}"   # Phase-2 A/B keep_main=yes (2026-12-12); revert: IMAGE=basalt-qwen4:0.7.3
+IMAGE="${IMAGE:-basalt-qwen4:main-e98ded51}"   # rebuilt on main e98ded51 (2026-12-12); revert: IMAGE=basalt-qwen4:main-35b7a4bb or IMAGE=basalt-qwen4:0.7.3
 CONTAINER="${CONTAINER:-basalt-qwen4}"
 MODEL_DIR="${MODEL_DIR:-/home/goose/models/qwen4-basalt}"
 PACK="${PACK:-$MODEL_DIR/Qwen4-35B-A3B-NVFP4.basalt}"
