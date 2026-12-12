@@ -118,6 +118,46 @@ Key knobs (full list: `qwen4.sh` header comments):
   8×1M slots the pool is ~2.2× oversubscribed and admission control kicks in
   (queue / answer-room caps). Organic usage stays far below.
 
+## Driver architecture (nvdriver vs stock — read before forking the driver)
+
+The engine image is **driver-agnostic by design**: a Docker image cannot
+contain a kernel driver — containers share the host kernel. At runtime the
+image gets the host driver's *userspace* (`libcuda.so` etc.) injected by the
+NVIDIA container toolkit (`--gpus all`). The container needs ZERO changes to
+run on either driver.
+
+capella (the verified reference config) runs the clean-room **nvdriver on the
+HOST** instead of the stock kernel module:
+
+- **Kernel side**: `nvidia_rs*.ko` modules built from source
+  (github.com/nvdriver/nvdriver, MIT) for the running kernel. **No DKMS** — a
+  kernel update requires a rebuild before the next reboot (pin the kernel or
+  rebuild first; capella's runbook documents the full rebuild).
+- **Stock kernel modules blacklisted** (`/etc/modprobe.d/nvdriver.conf`:
+  blacklist + `install nvidia* /bin/false` + `alias char-major-195-* nvidia_rs`),
+  with `options nvidia_rs uvm_sysfs_compat=1 runtime_engines=1 pci_target=*`
+  (plus machine-specific extras like OC clock offsets if wanted).
+- **Modules autoload** (`/etc/modules-load.d/nvdriver.conf`: nvidia_rs,
+  _modeset, _drm, _uvm_bridge, _modeset_bridge).
+- **Userspace stays stock**: NVIDIA libs (580+ branch) remain installed and
+  nvdriver drives them unmodified — `nvidia-smi` printing a compat version
+  string (e.g. 620.85.02) is EXPECTED; the kernel side is nvdriver.
+- **GSP firmware blobs required** under `/usr/lib/firmware/nvidia/gb202/gsp/`
+  (bootloader + fmc). The `nvdriver/nvdriver-firmware` repo publishes
+  hash-checked 580.178.04 archives — cleaner than manual `.run` extraction.
+- **Secure Boot**: modules need MOK signing (`mokutil --import`) if SB is on;
+  off-SB systems load unsigned modules fine.
+- **Scope**: kernels 5.15–7.3+, x86_64 + arm64, Maxwell→Blackwell→Rubin.
+  GB202/RTX 5090 is "offline wiring only" in upstream docs, but compute is
+  field-verified on capella (this stack runs on it daily).
+
+The stock driver remains the zero-effort path (install.sh prereq: any 580+
+branch); nvdriver is the optional clean-room choice — unlocked features, no
+artificial restrictions, fully open source. A container-native automation of
+the host part exists as a pattern (privileged installer, NVIDIA GPU-operator
+style); for a kit, a host-level install script is the simple equivalent —
+happy to add one (`--with-nvdriver`) on request.
+
 ## Security
 
 The API binds **0.0.0.0 with no key** by default (the wrapper keeps capella's
