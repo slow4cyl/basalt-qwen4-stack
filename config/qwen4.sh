@@ -117,7 +117,7 @@ PROFILE="${PROFILE-/models/qwen4exp-40x256-5090.prof}"   # 5090 recipe; empty = 
 RELAXED="${RELAXED-0.9}"                                   # sampled-request draft relaxation; empty = strict
 PROMPT_CACHE="${PROMPT_CACHE-6}"                                   # conversation checkpoints (~118 MiB RAM each); empty = read every prompt from start
 ROUTE_PRIOR="${ROUTE_PRIOR-}"                                    # DEFAULT OFF since 2026-12-12 (rp-ab verdict: no speed gain, quality flat, lossy+nondeterministic); ROUTE_PRIOR=3 restores the old bias (range 0-16)
-PREFILL_CHUNK="${PREFILL_CHUNK-auto:16384}"                        # prompt chunk size (auto:8192|auto:16384|auto:32768|tokens); empty = engine auto
+PREFILL_CHUNK="${PREFILL_CHUNK-auto:8192}"                        # prompt chunk size (auto:8192|auto:16384|auto:32768|tokens); empty = engine auto
 PROFILE_SAVE="${PROFILE_SAVE-/data/expert-profile-learned.prof}"  # learned expert placement, container path; empty = off
 PLE_IO="${PLE_IO-direct}"                                      # --ple-io (ram|direct); ADOPTED 2026-12-12 Phase-1 (speed-neutral, greedy md5 identical, frees the ~10.7 GiB page-lock); explicit empty = omit flag
 SCRIPT_FILTER="${SCRIPT_FILTER-auto}"                           # --script-filter (auto|ban-cjk|...); ADOPTED 2026-12-12 Phase-1 (no regression, zero hot-path cost); empty = off

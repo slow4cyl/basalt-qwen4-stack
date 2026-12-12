@@ -19,7 +19,7 @@
 `VRAM_RESERVE_MIB=700` · `DRAFTER=dflash2` · `--spec 8 --suffix-draft 3` (engine
 defaults; normalization clamps spec to min(spec+2,8)) · `--ram-reserve-mib 2048` ·
 `PROFILE=/models/qwen4exp-40x256-5090.prof` · `RELAXED=0.9` · `PROMPT_CACHE=6` ·
-`ROUTE_PRIOR=` (off) · `PREFILL_CHUNK=auto:16384` · `PROFILE_SAVE=/data/expert-profile-learned.prof` ·
+`ROUTE_PRIOR=` (off) · `PREFILL_CHUNK=auto:8192` (2026-12-12: confirmed gain, was auto:16384) · `PROFILE_SAVE=/data/expert-profile-learned.prof` ·
 `PLE_IO=direct` · `SCRIPT_FILTER=auto` · `CONN_CACHE_MIB=4096` ·
 restart policy: `no` (deliberate).
 
@@ -41,6 +41,12 @@ do not "fix" it back).
   Phase-4 window (no signal / quality cost).
 - 4-slot Pareto-era numbers (C-table, 2.41× burst scaling, ±22.6/±74.3
   thresholds) are config-dependent history, not current guidance.
+- **prefill auto:8192 (V01) — CONFIRMED + IMPLEMENTED as wrapper default
+  (2026-12-12)**: run3 local +2197 (z +16.7, both reps elevated); same-session
+  confirmation A/B n=12: 41,883 -> 45,012 (+3129; parity-split +4315/+1944 —
+  consistent in both bimodal states; new-config sd 943 vs old 5024 = tighter);
+  single 550.4 and p64c 52,174 unaffected. Backup: qwen4.sh.bak-20261212-pre-prefill8192.
+  auto:32768 remains AVOID (p64c ~-6%, three-run consistent).
 
 ## Verified-on hardware (capella — reference, NOT required)
 
