@@ -1,0 +1,60 @@
+# syntax=docker/dockerfile:1
+# Basalt v0.7.3, built for Qwen4-35B-A3B / RTX 5090 (sm_120a) only.
+# Build context: this repository root.
+#   docker build -f Dockerfile.qwen4 -t basalt-qwen4:0.7.3 .
+
+ARG CUDA_TAG=13.4.3
+ARG BASALT_MODELS=qwen4exp
+
+# ------------------------------------------------------------------ build stage
+FROM nvidia/cuda:${CUDA_TAG}-devel-ubuntu24.04 AS builder
+
+ARG BASALT_MODELS
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates cmake ninja-build python3 python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/basalt
+COPY . /opt/basalt/
+
+# sm_120a is derived automatically from CMAKE_CUDA_ARCHITECTURES=120 for the
+# FP4/block-scaled targets. Only the Qwen4-ExP architecture is compiled in.
+RUN cmake -S . -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DBASALT_MODELS="${BASALT_MODELS}" \
+        -DCMAKE_CUDA_ARCHITECTURES=120 \
+    && cmake --build build --parallel 16 \
+        --target basalt basalt-bench basalt-vision \
+    && python3 -m venv .venv \
+    && .venv/bin/pip install --no-cache-dir -r requirements.txt
+
+# ----------------------------------------------------------------- final stage
+FROM nvidia/cuda:${CUDA_TAG}-runtime-ubuntu24.04
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates libavcodec60 libavformat60 libavutil58 libswscale7 python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/basalt
+
+COPY --from=builder /opt/basalt/.venv            /opt/basalt/.venv
+COPY --from=builder /opt/basalt/bin              /opt/basalt/bin
+COPY --from=builder /opt/basalt/serve            /opt/basalt/serve
+COPY --from=builder /opt/basalt/tools            /opt/basalt/tools
+COPY --from=builder /opt/basalt/data             /opt/basalt/data
+COPY --from=builder /opt/basalt/requirements.txt /opt/basalt/requirements.txt
+COPY --from=builder /opt/basalt/LICENSE          /opt/basalt/LICENSE
+COPY --from=builder /opt/basalt/THIRD_PARTY_LICENSES /opt/basalt/THIRD_PARTY_LICENSES
+
+ENV HOME=/data \
+    PYTHONUNBUFFERED=1 \
+    PATH=/opt/basalt/bin:$PATH \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+EXPOSE 18185
+
+ENTRYPOINT ["/opt/basalt/bin/basalt"]
