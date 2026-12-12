@@ -10,11 +10,14 @@
 #   ./install.sh --no-start               install only, do not launch
 #   ./install.sh --install-host-tuning    also apply the optional host tuning (sudo)
 #   ./install.sh --skip-verify            skip the pack sha256 verification
+#   ./install.sh --driver stock|nvdriver  host driver choice (interactive prompt if omitted)
+#   ./install.sh --yes                    non-interactive defaults (stock driver)
 #   ./install.sh --dry-run                print the plan, change nothing
 #
 # Downloads (public, permissive — see README "Licenses"):
 #   model pack   34.4 GB   Hugging Face jesdga/Qwen4-35B-A3B-Basalt (Apache-2.0)
 #   engine       ~100 MB   github.com/jesdga95/basalt @ 35b7a4bb (MIT)
+#   GSP firmware (only with --driver nvdriver): nvdriver-firmware release archive
 # Requires: Linux x86_64, Docker + NVIDIA container toolkit, an sm_120/121
 # Blackwell GPU, >= 50 GB free disk, curl or wget, git (build mode).
 set -euo pipefail
@@ -27,6 +30,8 @@ DO_HOST_TUNING=0
 SKIP_VERIFY=0
 DRY=0
 DO_START=1
+DRIVER=""
+YES=0
 
 ENGINE_REPO="https://github.com/jesdga95/basalt.git"
 ENGINE_SHA="35b7a4bb4291dcfa26a311eb4f254dc009988467"
@@ -52,23 +57,28 @@ while [ $# -gt 0 ]; do
     --no-start)            DO_START=0; shift ;;
     --install-host-tuning) DO_HOST_TUNING=1; shift ;;
     --skip-verify)         SKIP_VERIFY=1; shift ;;
+    --driver)              DRIVER="${2:-}"; shift 2 ;;
+    --yes)                 YES=1; shift ;;
     --dry-run)             DRY=1; shift ;;
-    -h|--help)             sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)             sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)                     die "unknown option: $1 (see --help)" ;;
   esac
 done
 { [ "$MODE" = build ] || [ "$MODE" = load ]; } || die "--mode must be build|load"
+if [ -n "$DRIVER" ]; then
+  case "$DRIVER" in stock|nvdriver) ;; *) die "--driver must be stock|nvdriver" ;; esac
+fi
 if [ "$MODE" = load ] && [ -z "$IMAGE_TAR" ]; then die "--mode load needs --image-tar PATH"; fi
 
 # ---------------- 1. preflight ----------------
-info "=== 1/7 preflight ==="
+info "=== 1/9 preflight ==="
 [ "$(uname -s)" = Linux ] || die "Linux only (got $(uname -s))"
 [ "$(uname -m)" = x86_64 ] || info "warning: x86_64 expected (got $(uname -m)) — the pinned image/build path assumes it"
 command -v docker >/dev/null 2>&1 || die "docker not found — install Docker + the NVIDIA container toolkit first (README: Prerequisites)"
 command -v git >/dev/null 2>&1 || [ "$MODE" = load ] || die "git not found (needed for --mode build)"
 if [ "$DRY" -eq 0 ]; then
   docker info >/dev/null 2>&1 || die "docker daemon not reachable (permissions? add your user to the docker group)"
-  command -v nvidia-smi >/dev/null 2>&1 || die "nvidia-smi not found — install the NVIDIA driver (580+ branch) first"
+  command -v nvidia-smi >/dev/null 2>&1 || die "nvidia-smi not found — install the NVIDIA driver userspace first (stock 580+ package; the nvdriver option also needs its libcuda userspace — README: Driver architecture)"
   gpu_name="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1 || true)"
   gpu_cap="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 || true)"
   info "GPU: ${gpu_name:-unknown} (compute_cap ${gpu_cap:-unknown})"
@@ -96,8 +106,25 @@ if [ "$DRY" -eq 0 ]; then
 fi
 info "plan: pack-> $PREFIX/models, wrapper+profile-> $PREFIX, engine image $IMAGE_TAG ($MODE), port $PORT"
 
-# ---------------- 2. layout + configs ----------------
-info "=== 2/7 layout + config ==="
+# ---------------- 2. host driver choice ----------------
+info "=== 2/9 host driver choice ==="
+if [ -z "$DRIVER" ]; then
+  if [ "$YES" -eq 1 ] || [ ! -t 0 ]; then
+    DRIVER=stock
+    info "no --driver given (and no TTY / --yes): defaulting to stock."
+  else
+    printf 'Host driver for this stack (the Docker image is driver-agnostic either way):\n'
+    printf '  1) stock    - NVIDIA driver 580+ already installed (zero extra steps) [default]\n'
+    printf '  2) nvdriver - clean-room Rust driver, built for your kernel now\n'
+    printf '               (sudo; ~10-20 min; GSP firmware download; reboot may be required)\n'
+    read -r -p 'Choice [1/2]: ' _dchoice || _dchoice=1
+    case "${_dchoice:-1}" in 2) DRIVER=nvdriver ;; *) DRIVER=stock ;; esac
+  fi
+fi
+info "driver choice: $DRIVER"
+
+# ---------------- 3. layout + configs ----------------
+info "=== 3/9 layout + config ==="
 install_configs() {
   info "installing wrapper + profile + Dockerfile into $PREFIX"
   [ "$DRY" -eq 1 ] && return 0
@@ -106,11 +133,18 @@ install_configs() {
   chmod +x "$PREFIX/qwen4.sh"
   cp "$HERE/config/models/qwen4exp-40x256-5090.prof" "$PREFIX/models/"
   cp "$HERE/config/Dockerfile.qwen4" "$PREFIX/src/Dockerfile.qwen4"
+  cat > "$PREFIX/start-stack.sh" <<EOF
+#!/usr/bin/env bash
+# kit-generated launcher: qwen4.sh with the kit's paths/ports baked in.
+exec env MODEL_DIR="$PREFIX/models" CACHE_DIR="$PREFIX/cache" IMAGE="$IMAGE_TAG" PORT="$PORT" \\
+  "$PREFIX/qwen4.sh" "\$@"
+EOF
+  chmod +x "$PREFIX/start-stack.sh"
 }
 install_configs
 
-# ---------------- 3. model pack ----------------
-info "=== 3/7 model pack (34.4 GB) ==="
+# ---------------- 4. model pack ----------------
+info "=== 4/9 model pack (34.4 GB) ==="
 download_pack() {
   local dest="$PREFIX/models/$PACK_FILE"
   if [ -f "$dest" ]; then
@@ -145,8 +179,8 @@ verify_pack() {
 download_pack
 verify_pack
 
-# ---------------- 4. engine image ----------------
-info "=== 4/7 engine image ($MODE mode) ==="
+# ---------------- 5. engine image ----------------
+info "=== 5/9 engine image ($MODE mode) ==="
 if [ "$MODE" = build ]; then
   build_image() {
     info "building $IMAGE_TAG from $ENGINE_REPO @ ${ENGINE_SHA:0:8} (CUDA_TAG=$CUDA_TAG)"
@@ -174,19 +208,52 @@ if [ "$DRY" -eq 0 ]; then
   docker image inspect "$IMAGE_TAG" >/dev/null 2>&1 || die "image $IMAGE_TAG not present after $MODE"
 fi
 
-# ---------------- 5. start ----------------
-info "=== 5/7 start ==="
+# ---------------- 6. host driver install (nvdriver) ----------------
+info "=== 6/9 host driver ($DRIVER) ==="
+REBOOT_NEEDED=0
+install_driver() {
+  if [ "$DRIVER" != nvdriver ]; then
+    info "stock path: nothing to install (prereq: NVIDIA 580+ userspace present)."
+    return 0
+  fi
+  if [ "$DRY" -eq 1 ]; then
+    info "[dry-run] would run scripts/install-nvdriver.sh --prefix $PREFIX (build + firmware + config + switch)"
+    return 0
+  fi
+  local rc=0
+  if [ "$YES" -eq 1 ]; then
+    bash "$HERE/scripts/install-nvdriver.sh" --prefix "$PREFIX" --yes || rc=$?
+  else
+    bash "$HERE/scripts/install-nvdriver.sh" --prefix "$PREFIX" || rc=$?
+  fi
+  case "$rc" in
+    0) info "nvdriver active on the host." ;;
+    2) REBOOT_NEEDED=1; info "nvdriver installed; REBOOT required to complete the switch." ;;
+    3) die "Secure Boot is enabled — sign+enroll nvdriver modules first (guidance printed above); not continuing the switch." ;;
+    *) die "install-nvdriver.sh failed (rc=$rc)" ;;
+  esac
+}
+install_driver
+
+# ---------------- 7. start ----------------
+info "=== 7/9 start ==="
 start_server() {
-  if [ "$DO_START" -ne 1 ]; then info "--no-start: skipping launch (start later: $PREFIX/qwen4.sh start)"; return 0; fi
+  if [ "$REBOOT_NEEDED" -eq 1 ]; then
+    info "reboot pending — start the stack AFTER rebooting with:"
+    info "  $PREFIX/start-stack.sh start"
+    return 0
+  fi
+  if [ "$DO_START" -ne 1 ]; then info "--no-start: skipping launch (start later: $PREFIX/start-stack.sh start)"; return 0; fi
   info "starting server: MODEL_DIR=$PREFIX/models CACHE_DIR=$PREFIX/cache PORT=$PORT"
   [ "$DRY" -eq 1 ] && return 0
   MODEL_DIR="$PREFIX/models" CACHE_DIR="$PREFIX/cache" IMAGE="$IMAGE_TAG" PORT="$PORT" "$PREFIX/qwen4.sh" start
 }
 start_server
 
-# ---------------- 6. smoke test ----------------
-info "=== 6/7 smoke test ==="
+# ---------------- 8. smoke test ----------------
+info "=== 8/9 smoke test ==="
 smoke_test() {
+  if [ "$REBOOT_NEEDED" -eq 1 ]; then info "skipped (reboot pending)"; return 0; fi
   if [ "$DO_START" -ne 1 ]; then info "skipped (--no-start)"; return 0; fi
   info "polling http://127.0.0.1:$PORT/health (model load: ~10-60 s depending on disk)"
   [ "$DRY" -eq 1 ] && return 0
@@ -203,12 +270,12 @@ smoke_test() {
         fi ;;
     esac
   done
-  die "server not healthy after 180 s — inspect: $PREFIX/qwen4.sh logs   (or: docker logs $CONTAINER)"
+  die "server not healthy after 180 s — inspect: $PREFIX/start-stack.sh logs   (or: docker logs $CONTAINER)"
 }
 smoke_test
 
-# ---------------- 7. host tuning (optional) ----------------
-info "=== 7/7 host tuning ==="
+# ---------------- 9. host tuning (optional) ----------------
+info "=== 9/9 host tuning ==="
 host_tuning() {
   if [ "$DO_HOST_TUNING" -ne 1 ]; then
     info "host tuning NOT applied (optional; stack works without it). Manual install:"
@@ -221,12 +288,12 @@ host_tuning() {
   local f b
   for f in "$HERE"/host-tuning/sysctl/*.conf; do
     b="/etc/sysctl.d/$(basename "$f")"
-    [ -f "$b" ] && sudo cp -a "$b" "$b.bak-kit"
+    if [ -f "$b" ]; then sudo cp -a "$b" "$b.bak-kit"; fi
     sudo cp "$f" "$b"
   done
   for f in "$HERE"/host-tuning/modprobe/*.conf; do
     b="/etc/modprobe.d/$(basename "$f")"
-    [ -f "$b" ] && sudo cp -a "$b" "$b.bak-kit"
+    if [ -f "$b" ]; then sudo cp -a "$b" "$b.bak-kit"; fi
     sudo cp "$f" "$b"
   done
   sudo sysctl --system >/dev/null
@@ -240,7 +307,15 @@ info "=============================================="
 info " stack installed at: $PREFIX"
 info " API:                http://127.0.0.1:$PORT/v1 (OpenAI-compatible)"
 info " web console:        http://127.0.0.1:$PORT/"
-info " controls:           $PREFIX/qwen4.sh {start|stop|restart|status|logs}"
+info " controls:           $PREFIX/start-stack.sh {start|stop|restart|status|logs}"
+if [ "$DRIVER" = nvdriver ]; then
+  info " driver:             nvdriver (clean-room Rust, host kernel modules)"
+else
+  info " driver:             stock NVIDIA (host userspace + kernel module)"
+fi
+if [ "$REBOOT_NEEDED" -eq 1 ]; then
+  info " NOTE: reboot required before the first start (driver switch pending)."
+fi
 info " security note:      the API binds 0.0.0.0 with NO key by default —"
 info "                     set API_KEY_FILE (or API_KEY) before exposing it,"
 info "                     or restrict the port with your firewall."

@@ -64,10 +64,26 @@ Notes: Zen5 gets ~zero extra benefit from mitigations=off (Phoronix) — it is a
 single-tenant threat-model decision; THP=always pairs with defrag=defer+madvise
 (the Basalt #1283 load-stall fix — CachyOS defaults already match).
 
+## Driver pin (nvdriver path — optional, selected during setup)
+
+| item | value |
+|---|---|
+| repo | github.com/nvdriver/nvdriver (MIT, QuixiAI/Eric Hartford) |
+| tested sha | `6a82d2f0` (master, 2026-12-12) — kit default pin; `--master` tracks |
+| toolchain | rustup-managed pinned toolchain (capella: rustup 1.29.3 / rustc 1.100.0) |
+| build | top-level `make`, then `make uvm-bridge` + `make modeset-bridge`; kbuild `LLVM=1` (clang required) |
+| checks | `python3 tools/check_kernel_module.py` (hard), `tools/check_modeset_symbol_conformance.py` (warn) |
+| modules | 6 .ko → `/lib/modules/$(uname -r)/updates/nvdriver/` + depmod; 5 autoload (peermem optional) |
+| firmware | nvdriver-firmware release archive `nvidia-linux-<arch>-<ver>-firmware.tar.zst` (+ `.sha256`), default **580.178.04** (capella field-verified combo; newest known 620.85.02) |
+| config | capella-verified modprobe.d/nvdriver.conf + modules-load.d content, minus machine-specific OC offsets (`gpc_clk_offset_mhz=247`, `mem_clk_offset_mhz=6000` are capella-only) |
+| Secure Boot | enabled → script refuses (exit 3); sign + enroll per upstream docs/INSTALL.md |
+| caveat | NO DKMS — kernel update requires re-running the installer BEFORE rebooting |
+
 ## Kit contents
 
 ```
-install.sh / uninstall.sh          one-shot installer / remover
+install.sh / uninstall.sh          one-shot installer / remover (interactive driver choice)
+scripts/install-nvdriver.sh        optional host nvdriver build+install (exit 0 active / 2 reboot / 3 SB block)
 config/qwen4.sh                    wrapper (all knobs documented in its header)
 config/Dockerfile.qwen4            engine build file (CUDA_TAG arg, sm_120a, qwen4exp)
 config/models/qwen4exp-40x256-5090.prof   5090-32GB expert placement profile (40 KB)

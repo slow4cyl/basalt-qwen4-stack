@@ -52,7 +52,10 @@ git clone <this-repo> && cd basalt-qwen4-stack
 ```
 
 Then: API at `http://127.0.0.1:18185/v1` (OpenAI-compatible), web console at
-`http://127.0.0.1:18185/`, controls via `~/basalt-stack/qwen4.sh status|logs`.
+`http://127.0.0.1:18185/`, controls via `~/basalt-stack/start-stack.sh status|logs`
+(kit-generated launcher with paths/ports baked in; plain `qwen4.sh` needs the
+MODEL_DIR/CACHE_DIR/IMAGE/PORT env). During setup you are asked to pick the
+**host driver**: stock (default) or nvdriver — see Driver architecture below.
 
 ### Options
 
@@ -64,6 +67,8 @@ Then: API at `http://127.0.0.1:18185/v1` (OpenAI-compatible), web console at
 | `--no-start` | install without launching |
 | `--install-host-tuning` | apply the optional sysctl/modprobe files (sudo, backups `.bak-kit`) |
 | `--skip-verify` | skip the pack sha256 check (not recommended) |
+| `--driver stock\|nvdriver` | host driver choice — interactive prompt during setup if omitted; `nvdriver` builds the clean-room driver for your kernel (see Driver architecture) |
+| `--yes` | non-interactive: take defaults (stock driver) |
 | `--dry-run` | print the plan, change nothing |
 
 `./uninstall.sh` removes container + image + prefix (host tuning reverts are
@@ -76,6 +81,7 @@ printed, never auto-executed).
 | model pack | HF `jesdga/Qwen4-35B-A3B-Basalt` (sha256-verified: `09bc931b…7c0`) | 34.4 GB | Apache-2.0 |
 | engine source | GitHub `jesdga95/basalt` @ `35b7a4bb` | ~100 MB | MIT |
 | build base (build mode) | Docker Hub `nvidia/cuda:13.4.3-devel/runtime-ubuntu24.04` | ~4 GB | NVIDIA |
+| GSP firmware (`--driver nvdriver` only) | GitHub `nvdriver/nvdriver-firmware` release archive (sha256-verified; default 580.178.04) | varies by version | NVIDIA blobs (repo: Other) |
 
 ## Using the wrapper
 
@@ -155,8 +161,17 @@ The stock driver remains the zero-effort path (install.sh prereq: any 580+
 branch); nvdriver is the optional clean-room choice — unlocked features, no
 artificial restrictions, fully open source. A container-native automation of
 the host part exists as a pattern (privileged installer, NVIDIA GPU-operator
-style); for a kit, a host-level install script is the simple equivalent —
-happy to add one (`--with-nvdriver`) on request.
+style); for a kit, a host-level install script is the simple equivalent — and
+it is one: **the driver is a selectable choice during setup**. `./install.sh
+--driver nvdriver` (or the interactive prompt when `--driver` is omitted) runs
+`scripts/install-nvdriver.sh`: builds nvdriver for your kernel (pinned tested
+sha `6a82d2f0`; `--master` tracks the tip), downloads the sha256-verified GSP
+firmware archive from the nvdriver-firmware releases (default `580.178.04` —
+capella's field-verified combo), writes the verified modprobe/modules-load
+config (machine-specific options like OC offsets are NOT included), switches
+live when the GPU is idle, else exits 2 = reboot pending. Secure Boot enabled
+= refused (exit 3): sign + enroll first (upstream docs/INSTALL.md). No DKMS:
+after a kernel update, re-run the script BEFORE rebooting.
 
 ## Security
 
