@@ -1,5 +1,9 @@
 # syntax=docker/dockerfile:1
-# Basalt v0.7.3, built for Qwen4-35B-A3B / RTX 5090 (sm_120a) only.
+# Basalt (current main), built for Qwen4-35B-A3B / RTX 5090 (sm_120a) only.
+# Upstream moved the Python venv into the cmake build (uv + pyproject.toml +
+# uv.lock; requirements.txt no longer exists) — mirrored here from their
+# root Dockerfile. The ENTRYPOINT stays bare CLI (the qwen4.sh wrapper passes
+# full args; upstream's config-file entrypoint is deliberately NOT adopted).
 # Build context: this repository root.
 #   docker build -f Dockerfile.qwen4 -t basalt-qwen4:0.7.3 .
 
@@ -13,7 +17,7 @@ ARG BASALT_MODELS
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates cmake ninja-build python3 python3-venv \
+        ca-certificates cmake git ninja-build python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/basalt
@@ -21,14 +25,15 @@ COPY . /opt/basalt/
 
 # sm_120a is derived automatically from CMAKE_CUDA_ARCHITECTURES=120 for the
 # FP4/block-scaled targets. Only the Qwen4-ExP architecture is compiled in.
+# The default build (no --target subset) also runs cmake's python_env step:
+# uv creates .venv on the image's /usr/bin/python3 (system-only, no downloads)
+# so the venv's absolute paths stay valid in the final stage.
 RUN cmake -S . -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DBASALT_MODELS="${BASALT_MODELS}" \
         -DCMAKE_CUDA_ARCHITECTURES=120 \
-    && cmake --build build --parallel 16 \
-        --target basalt basalt-bench basalt-vision \
-    && python3 -m venv .venv \
-    && .venv/bin/pip install --no-cache-dir -r requirements.txt
+    && UV_PYTHON=/usr/bin/python3 UV_PYTHON_PREFERENCE=only-system UV_PYTHON_DOWNLOADS=never \
+       cmake --build build --parallel 16
 
 # ----------------------------------------------------------------- final stage
 FROM nvidia/cuda:${CUDA_TAG}-runtime-ubuntu24.04
@@ -45,7 +50,9 @@ COPY --from=builder /opt/basalt/bin              /opt/basalt/bin
 COPY --from=builder /opt/basalt/serve            /opt/basalt/serve
 COPY --from=builder /opt/basalt/tools            /opt/basalt/tools
 COPY --from=builder /opt/basalt/data             /opt/basalt/data
-COPY --from=builder /opt/basalt/requirements.txt /opt/basalt/requirements.txt
+COPY --from=builder /opt/basalt/pyproject.toml \
+                    /opt/basalt/uv.lock \
+                    /opt/basalt/
 COPY --from=builder /opt/basalt/LICENSE          /opt/basalt/LICENSE
 COPY --from=builder /opt/basalt/THIRD_PARTY_LICENSES /opt/basalt/THIRD_PARTY_LICENSES
 
