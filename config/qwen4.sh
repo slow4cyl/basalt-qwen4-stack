@@ -8,8 +8,10 @@
 #   ./qwen4.sh logs      follow the server log
 #
 # Model pack: /home/goose/models/qwen4-basalt/Qwen4-35B-A3B-NVFP4.basalt
-# Image:      basalt-qwen4:main-e98ded51 (DEFAULT since 2026-12-12 evening — rebuilt
-#             on upstream main; revert: IMAGE=basalt-qwen4:main-35b7a4bb or 0.7.3)
+# Image:      basalt-qwen4:main-cvec-separate (DEFAULT since 2026-12-13 — e98ded51
+#             + cvec-combine patch, pair-capable; revert: IMAGE=basalt-qwen4:main-e98ded51
+#             or IMAGE=basalt-qwen4:0.7.3 ./qwen4.sh restart; the 128-slot experiment
+#             (main-128slot) was rejected 2026-12-13: 4x slower aggregate + burst crashes)
 #
 # Tunables (environment):
 #   HOST=0.0.0.0 PORT=18185 MAX_CONTEXT=1048576 KV=nvfp4
@@ -53,6 +55,16 @@
 #                                 (min 20480), rest pinned in RAM; freed VRAM
 #                                 goes to the expert cache; output bitwise
 #                                 identical for nvfp4.  DEFAULT off (empty).
+#   ANSWER_ROOM=v                 --answer-room v: output tokens reserved for
+#                                 closing the thinking and the answer.  Engine
+#                                 default auto = quarter of the cap (min 512,
+#                                 max half).  DEFAULT 0 since 2026-12-14 —
+#                                 Jrod 1M-QSA-collapse fix (commit da3e100cf3):
+#                                 auto interrupted generation at token 176 to
+#                                 re-serialize deep-context token IDs over
+#                                 stdin CSV (+146..+928 ms per request); an
+#                                 explicit 0 opts out.  Empty = omit the flag
+#                                 (engine default auto).
 #   BASALT_ENV="NAME=val,..."     comma-separated engine ENV vars passed through
 #                                 as docker -e (e.g. BASALT_I8_RASTER=0,
 #                                 BASALT_QSA_UNION_CAP=4096).  DEFAULT none.
@@ -96,7 +108,7 @@
 
 set -euo pipefail
 
-IMAGE="${IMAGE:-basalt-qwen4:main-e98ded51}"   # rebuilt on main e98ded51 (2026-12-12); revert: IMAGE=basalt-qwen4:main-35b7a4bb or IMAGE=basalt-qwen4:0.7.3
+IMAGE="${IMAGE:-basalt-qwen4:main-cvec-separate}"   # pair-capable image (main e98ded51 + cvec-combine patch) DEFAULT since 2026-12-13; 128-slot experiment (main-128slot) rejected 2026-12-13: 4x slower aggregate + burst crashes at slot-64 boundary
 CONTAINER="${CONTAINER:-basalt-qwen4}"
 MODEL_DIR="${MODEL_DIR:-/home/goose/models/qwen4-basalt}"
 PACK="${PACK:-$MODEL_DIR/Qwen4-35B-A3B-NVFP4.basalt}"
@@ -104,7 +116,7 @@ CACHE_DIR="${CACHE_DIR:-/home/goose/.cache/basalt-qwen4}"
 HOST="${HOST:-0.0.0.0}"
 PORT="${PORT:-18185}"
 MAX_CONTEXT="${MAX_CONTEXT:-1048576}"
-MAX_RUNNING="${MAX_RUNNING:-4}"                                   # REVERTED to 4 on user request 2026-12-12 ("8 seems quite ass" — prefers the 4-slot latency posture; 8-slot aggregate-throughput stance measured conditionally safe but not preferred)
+MAX_RUNNING="${MAX_RUNNING:-64}"                                  # 64 = engine ceiling (qwen4exp kMaxBatchSlots=64, verify_kernels.hpp; >64 dies at arg validation) — standing default per user directive 2026-12-13 ("always start at 64"); was 4 (2026-12-12 latency-posture preference)
 KV="${KV:-nvfp4}"
 KV_POOL="${KV_POOL:-on}"
 VRAM_RESERVE_MIB="${VRAM_RESERVE_MIB:-700}"
@@ -124,8 +136,9 @@ SCRIPT_FILTER="${SCRIPT_FILTER-auto}"                           # --script-filte
 CONN_CACHE_MIB="${CONN_CACHE_MIB-4096}"                            # conversation-cache-mib (previous hardcoded 4096); empty = omit flag (engine default 0 = cache off)
 CONN_CACHE_EVICTION="${CONN_CACHE_EVICTION-}"                      # conversation-cache eviction mode (lru|value); empty = omit
 KV_RESIDENT="${KV_RESIDENT-}"                                      # --kv-resident N (KV cells/layer in VRAM, min 20480); empty = omit
+ANSWER_ROOM="${ANSWER_ROOM-0}"                                     # --answer-room N; DEFAULT 0 since 2026-12-14 (Jrod 1M-QSA-collapse fix, commit da3e100cf3: auto re-serializes deep-context token IDs mid-generation); empty = omit (engine default auto)
 BASALT_ENV="${BASALT_ENV-}"                                        # comma-separated NAME=val engine env passthrough as docker -e flags
-EXTRA_ARGS="${EXTRA_ARGS-}"                                        # whitespace-split extra engine flags appended LAST (override semantics); empty = off
+EXTRA_ARGS="${EXTRA_ARGS---control-vector-scaled /models/qwen4-35b-cvec.gguf:1.0,/models/qwen4-35b-cvec-dir2.gguf:1.0 --control-vector-layer-range 8 33 --cvec-mode project --cvec-combine separate}"   # STANDING DOSE: SC117/cxfcxf rank-2 pair @1.0 (layers 8-33, separate combine) per user directive 2026-12-13; needs main-cvec-separate image (new default); empty (EXTRA_ARGS=) = off/stock; appended LAST (override semantics)
 API_KEY="${API_KEY-}"                                              # --api-key *** (argv-visible in docker inspect/ps; prefer API_KEY_FILE); empty = none
 API_KEY_FILE="${API_KEY_FILE-}"                                    # --api-key-file container path (first line = key; file must live under CACHE_DIR -> /data); NOT with API_KEY; empty = none
 
@@ -212,6 +225,9 @@ start() {
     fi
     if [[ -n "$KV_RESIDENT" ]]; then
         args+=(--kv-resident "$KV_RESIDENT")
+    fi
+    if [[ -n "$ANSWER_ROOM" ]]; then
+        args+=(--answer-room "$ANSWER_ROOM")
     fi
     if [[ -n "$EXTRA_ARGS" ]]; then
         local extra_flags

@@ -17,9 +17,10 @@
 # Downloads (public, permissive — see README "Licenses"):
 #   model pack   34.4 GB   Hugging Face jesdga/Qwen4-35B-A3B-Basalt (Apache-2.0)
 #   engine       ~100 MB   github.com/jesdga95/basalt @ e98ded51 (MIT)
+#   cvec vectors  428 KB   github.com/cxfcxf/qwen4-35b-cvec (Apache-2.0)
 #   GSP firmware (only with --driver nvdriver): nvdriver-firmware release archive
 # Requires: Linux x86_64, Docker + NVIDIA container toolkit, an sm_120/121
-# Blackwell GPU, >= 50 GB free disk, curl or wget, git (build mode).
+# Blackwell GPU, >= 50 GB free disk, curl or wget, git + python3 (build mode).
 set -euo pipefail
 
 PREFIX="$HOME/basalt-stack"
@@ -35,13 +36,20 @@ YES=0
 
 ENGINE_REPO="https://github.com/jesdga95/basalt.git"
 ENGINE_SHA="e98ded51ac173551e9512fbaabc67fb7473f9b80"
-IMAGE_TAG="basalt-qwen4:main-e98ded51"
+IMAGE_TAG="basalt-qwen4:main-cvec-separate"
 CUDA_TAG="13.4.3"
 CONTAINER="basalt-qwen4"
 PACK_REPO="jesdga/Qwen4-35B-A3B-Basalt"
 PACK_FILE="Qwen4-35B-A3B-NVFP4.basalt"
 PACK_URL="https://huggingface.co/${PACK_REPO}/resolve/main/${PACK_FILE}"
 PACK_SHA256="09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0"
+# Standing refusal-dose: SC117/cxfcxf rank-2 pair (Apache-2.0), sha256-verified.
+CVEC_VEC_BASE="https://raw.githubusercontent.com/cxfcxf/qwen4-35b-cvec/main/vectors"
+CVEC_VEC1="qwen4-35b-cvec.gguf"
+CVEC_VEC1_SHA256="eba9e50324261b8769ac177c40e49f6af7c00c817f61d5835ff956f59f30c515"
+CVEC_VEC2="qwen4-35b-cvec-dir2.gguf"
+CVEC_VEC2_SHA256="419463e46f6177a1315fe55ace1e6b72addc705481cca2e898bd70d82cc93e8a"
+CVEC_PATCH="config/patches/cvec-separate"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -60,7 +68,7 @@ while [ $# -gt 0 ]; do
     --driver)              DRIVER="${2:-}"; shift 2 ;;
     --yes)                 YES=1; shift ;;
     --dry-run)             DRY=1; shift ;;
-    -h|--help)             sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)             sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)                     die "unknown option: $1 (see --help)" ;;
   esac
 done
@@ -76,6 +84,7 @@ info "=== 1/9 preflight ==="
 [ "$(uname -m)" = x86_64 ] || info "warning: x86_64 expected (got $(uname -m)) — the pinned image/build path assumes it"
 command -v docker >/dev/null 2>&1 || die "docker not found — install Docker + the NVIDIA container toolkit first (README: Prerequisites)"
 command -v git >/dev/null 2>&1 || [ "$MODE" = load ] || die "git not found (needed for --mode build)"
+command -v python3 >/dev/null 2>&1 || [ "$MODE" = load ] || die "python3 not found (the cvec patch step needs it in build mode)"
 if [ "$DRY" -eq 0 ]; then
   docker info >/dev/null 2>&1 || die "docker daemon not reachable (permissions? add your user to the docker group)"
   command -v nvidia-smi >/dev/null 2>&1 || die "nvidia-smi not found — install the NVIDIA driver userspace first (stock 580+ package; the nvdriver option also needs its libcuda userspace — README: Driver architecture)"
@@ -104,7 +113,7 @@ if [ "$DRY" -eq 0 ]; then
     die "only ~${avail} GB free at $HOME — need >= 50 GB (pack 34.4 + image ~6 + build base ~4)"
   fi
 fi
-info "plan: pack-> $PREFIX/models, wrapper+profile-> $PREFIX, engine image $IMAGE_TAG ($MODE), port $PORT"
+info "plan: pack + cvec vectors -> $PREFIX/models, wrapper+profile-> $PREFIX, engine image $IMAGE_TAG ($MODE, cvec-separate patch), port $PORT"
 
 # ---------------- 2. host driver choice ----------------
 info "=== 2/9 host driver choice ==="
@@ -133,13 +142,6 @@ install_configs() {
   chmod +x "$PREFIX/qwen4.sh"
   cp "$HERE/config/models/qwen4exp-40x256-5090.prof" "$PREFIX/models/"
   cp "$HERE/config/Dockerfile.qwen4" "$PREFIX/src/Dockerfile.qwen4"
-  cat > "$PREFIX/start-stack.sh" <<EOF
-#!/usr/bin/env bash
-# kit-generated launcher: qwen4.sh with the kit's paths/ports baked in.
-exec env MODEL_DIR="$PREFIX/models" CACHE_DIR="$PREFIX/cache" IMAGE="$IMAGE_TAG" PORT="$PORT" \\
-  "$PREFIX/qwen4.sh" "\$@"
-EOF
-  chmod +x "$PREFIX/start-stack.sh"
 }
 install_configs
 
@@ -179,16 +181,92 @@ verify_pack() {
 download_pack
 verify_pack
 
+# ---------------- 4b. cvec pair vectors + generated launcher ----------------
+CVEC_OK=0
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+cvec_fetch() {
+  # $1 filename, $2 expected sha256. Non-fatal by design: on failure the
+  # generated launcher starts stock instead (the wrapper default references
+  # the vector files; a missing file would die at engine arg validation).
+  local f="$1" want="$2" dest="$PREFIX/models/$1" got
+  if [ -f "$dest" ]; then
+    got="$(sha256_of "$dest")"
+    if [ "$got" = "$want" ]; then info "cvec vector $f already present (sha256 OK)"; return 0; fi
+    info "cvec vector $f present but sha256 mismatch — re-downloading"
+    rm -f "$dest"
+  fi
+  if [ "$DRY" -eq 1 ]; then info "[dry-run] would download cvec vector $f"; return 0; fi
+  info "downloading cvec vector: $f"
+  if command -v curl >/dev/null 2>&1; then
+    curl -sfL --retry 3 -o "$dest.part" "$CVEC_VEC_BASE/$f" && mv "$dest.part" "$dest" || { rm -f "$dest.part"; return 1; }
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -O "$dest.part" "$CVEC_VEC_BASE/$f" && mv "$dest.part" "$dest" || { rm -f "$dest.part"; return 1; }
+  else
+    die "need curl or wget to download the cvec vectors"
+  fi
+  got="$(sha256_of "$dest")"
+  if [ "$got" != "$want" ]; then info "cvec vector $f sha256 mismatch after download"; return 1; fi
+  info "cvec vector $f sha256 OK"
+}
+generate_launcher() {
+  # start-stack.sh: qwen4.sh with the kit's paths/ports baked in. The cvec dose
+  # is the wrapper default; bake EXTRA_ARGS="" explicitly when the vector files
+  # are unavailable so the recipient starts stock instead of failing at start.
+  info "generating start-stack.sh launcher"
+  [ "$DRY" -eq 1 ] && return 0
+  if [ "$CVEC_OK" -eq 1 ]; then
+    cat > "$PREFIX/start-stack.sh" <<EOF
+#!/usr/bin/env bash
+# kit-generated launcher: qwen4.sh with the kit's paths/ports baked in.
+exec env MODEL_DIR="$PREFIX/models" CACHE_DIR="$PREFIX/cache" IMAGE="$IMAGE_TAG" PORT="$PORT" \\
+  "$PREFIX/qwen4.sh" "\$@"
+EOF
+  else
+    cat > "$PREFIX/start-stack.sh" <<EOF
+#!/usr/bin/env bash
+# kit-generated launcher: qwen4.sh with the kit's paths/ports baked in.
+# cvec pair vectors were unavailable at install time -> stock start (no dose).
+exec env MODEL_DIR="$PREFIX/models" CACHE_DIR="$PREFIX/cache" IMAGE="$IMAGE_TAG" PORT="$PORT" EXTRA_ARGS="" \\
+  "$PREFIX/qwen4.sh" "\$@"
+EOF
+  fi
+  chmod +x "$PREFIX/start-stack.sh"
+}
+if cvec_fetch "$CVEC_VEC1" "$CVEC_VEC1_SHA256" && cvec_fetch "$CVEC_VEC2" "$CVEC_VEC2_SHA256"; then
+  CVEC_OK=1
+else
+  info "WARNING: cvec pair vectors unavailable — start-stack.sh will start STOCK (no dose)."
+  info "  Fetch manually into $PREFIX/models/ and restart with the dose:"
+  info "  curl -L -o $PREFIX/models/$CVEC_VEC1 $CVEC_VEC_BASE/$CVEC_VEC1"
+  info "  curl -L -o $PREFIX/models/$CVEC_VEC2 $CVEC_VEC_BASE/$CVEC_VEC2"
+fi
+generate_launcher
+
 # ---------------- 5. engine image ----------------
 info "=== 5/9 engine image ($MODE mode) ==="
 if [ "$MODE" = build ]; then
   build_image() {
-    info "building $IMAGE_TAG from $ENGINE_REPO @ ${ENGINE_SHA:0:8} (CUDA_TAG=$CUDA_TAG)"
+    info "building $IMAGE_TAG from $ENGINE_REPO @ ${ENGINE_SHA:0:8} + cvec-separate patch (CUDA_TAG=$CUDA_TAG)"
     [ "$DRY" -eq 1 ] && return 0
     if [ ! -d "$PREFIX/src/.git" ]; then
       git clone --quiet "$ENGINE_REPO" "$PREFIX/src"
     fi
     git -C "$PREFIX/src" checkout --quiet "$ENGINE_SHA"
+    # cvec-separate patch: rank-2 control-vector combine (--cvec-combine separate),
+    # required by the standing dose. Anchor-guarded apply script (fails loudly on
+    # a drifted tree) + flag-table regeneration via the tree's own tools/flags/gen.py.
+    if grep -q "int cvec_combine" "$PREFIX/src/include/basalt/models/qwen4exp/options.hpp" 2>/dev/null; then
+      info "cvec-separate patch already applied — skipping"
+    else
+      info "applying cvec-separate patch"
+      ( cd "$PREFIX/src" && python3 "$HERE/$CVEC_PATCH/apply-cvec-separate.py" )
+    fi
     cp "$HERE/config/Dockerfile.qwen4" "$PREFIX/src/Dockerfile.qwen4"
     docker build -f "$PREFIX/src/Dockerfile.qwen4" --build-arg CUDA_TAG="$CUDA_TAG" -t "$IMAGE_TAG" "$PREFIX/src"
     # NOTE: main's --version string still prints v0.7.3 (never bumped upstream);

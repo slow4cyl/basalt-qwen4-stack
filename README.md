@@ -11,13 +11,18 @@ Nothing here needs capella's hardware, OS, or network.
 
 ## What you get
 
-- **Engine**: Basalt @ `e98ded51` (upstream `main` @ 2026-12-12, MIT) built into
-  `basalt-qwen4:main-e98ded51` (~5.9 GB image). Heads-up: `--version` still
-  prints `v0.7.3` — upstream never bumped the version string on main; the
-  image tag/sha is the identity.
+- **Engine**: Basalt @ `e98ded51` (upstream `main` @ 2026-12-12, MIT) + the
+  bundled cvec-separate patch (rank-2 control-vector combine) built into
+  `basalt-qwen4:main-cvec-separate` (~5.9 GB image). Heads-up: `--version`
+  still prints `v0.7.3` — upstream never bumped the version string on main;
+  the image tag/sha is the identity.
 - **Model**: `Qwen4-35B-A3B-NVFP4.basalt` (34.4 GB, Apache-2.0) — weights,
   tokenizer/chat protocol, vision tower, MTP + DFlash2 drafters in one file.
   OpenAI- and Anthropic-compatible API.
+- **Refusal-dose vectors**: the SC117/cxfcxf rank-2 pair (2 × 214 KB,
+  Apache-2.0, sha256-verified) — the wrapper's standing `EXTRA_ARGS` dose.
+  If the download fails, the generated launcher starts stock instead
+  (warned, never fatal).
 - **Wrapper** `qwen4.sh`: start/stop/restart/status/logs + ~25 env knobs
   (every default below is campaign-verified; see `VERSIONS.md`).
 - **Profile**: `qwen4exp-40x256-5090.prof` — expert placement tuned for the
@@ -34,6 +39,11 @@ aggregate, prefill cold ≈ **39.5K tok/s**, warm prompt-cache hits, TTFT ≈ 0.
 warm, greedy output bitwise-deterministic. GPU stayed under the 600 W cap
 organically (466–486 W).
 
+Update (2026-12-14, standing 64-slot config + cvec dose): quick-saturation
+probe **3,961 tok/s aggregate** / 61.9 per-stream (10 s window, 64/64 slots
+held, 574 W mean / 581 W max, no throttle); realistic single-stream anchor
+~**937 tok/s**. The 4-slot numbers above are history, not current guidance.
+
 ## Prerequisites
 
 - Linux x86_64 (any distro with Docker; capella runs CachyOS — not required)
@@ -41,7 +51,7 @@ organically (466–486 W).
 - A **Blackwell GPU, sm_120/121** (RTX 50xx / RTX PRO / GB20x). Older
   architectures are NOT supported by the engine. 16 GB cards work — experts
   that do not fit stay in system RAM (slower).
-- ≥ 50 GB free disk, `git` (build mode), `curl` or `wget`
+- ≥ 50 GB free disk, `git` + `python3` (build mode), `curl` or `wget`
 - Docker daemon reachable by your user
 
 ## Quick start
@@ -79,7 +89,8 @@ printed, never auto-executed).
 | artifact | source | size | license |
 |---|---|---|---|
 | model pack | HF `jesdga/Qwen4-35B-A3B-Basalt` (sha256-verified: `09bc931b…7c0`) | 34.4 GB | Apache-2.0 |
-| engine source | GitHub `jesdga95/basalt` @ `e98ded51` | ~100 MB | MIT |
+| engine source | GitHub `jesdga95/basalt` @ `e98ded51` + cvec-separate patch | ~100 MB | MIT |
+| cvec pair vectors | GitHub `cxfcxf/qwen4-35b-cvec` (sha256-verified) | 428 KB | Apache-2.0 |
 | build base (build mode) | Docker Hub `nvidia/cuda:13.4.3-devel/runtime-ubuntu24.04` | ~4 GB | NVIDIA |
 | GSP firmware (`--driver nvdriver` only) | GitHub `nvdriver/nvdriver-firmware` release archive (sha256-verified; default 580.178.04) | varies by version | NVIDIA blobs (repo: Other) |
 
@@ -92,7 +103,7 @@ printed, never auto-executed).
 Every default is an env override, e.g.:
 
 ```sh
-PORT=8080 MAX_RUNNING=4 PLE_IO=direct ~/basalt-stack/qwen4.sh restart
+PORT=8080 ANSWER_ROOM= PLE_IO=direct ~/basalt-stack/qwen4.sh restart
 API_KEY_FILE=/data/api.key ...   # see Security
 ```
 
@@ -100,7 +111,7 @@ Key knobs (full list: `qwen4.sh` header comments):
 
 | knob | default | meaning |
 |---|---|---|
-| `MAX_RUNNING` | 4 | concurrent slots (8 measured safe on 5090/46.6 GiB; TTFT/throughput tradeoff) |
+| `MAX_RUNNING` | 64 | concurrent slots — standing default per user directive 2026-12-13 (64 = engine ceiling; >64 dies at arg validation). Aggregate rises 1092→3249 tok/s over 4→64 while per-stream falls 275→51 (slot-sweep verdict); the 128-slot rebuild was rejected |
 | `PLE_IO` | direct | n-gram table path: `direct` (SSD reads, frees ~10.7 GiB RAM) vs `ram` (page-locked; prefer `ram` only when RAM ≥ 60 GiB) |
 | `SCRIPT_FILTER` | auto | suppresses stray-CJK/foreign-script failures (issue #1638); zero cost when unhit |
 | `ROUTE_PRIOR` | off | lossy router bias toward VRAM experts — A/B showed no gain; leave off |
@@ -109,7 +120,8 @@ Key knobs (full list: `qwen4.sh` header comments):
 | `CONN_CACHE_MIB` / `CONN_CACHE_EVICTION` | 4096 / lru | parked-conversation cache |
 | `KV_RESIDENT` | off | stream KV from RAM, free VRAM for experts (bitwise-identical output; unproven benefit — experiment only) |
 | `BASALT_ENV` | — | comma-separated engine env passthrough (`NAME=val,NAME2=val2` → `docker -e`) |
-| `EXTRA_ARGS` | — | extra engine flags appended last (override semantics) |
+| `EXTRA_ARGS` | cvec pair @1.0 | standing refusal dose (SC117/cxfcxf rank-2 pair, layers 8-33, separate combine; user directive 2026-12-13) — needs the cvec-separate image + vector files; `EXTRA_ARGS=` = stock |
+| `ANSWER_ROOM` | 0 | output tokens reserved for closing thinking/answer; 0 = opt out (Jrod 1M-QSA-collapse fix, 2026-12-14: `auto` re-serializes deep-context token IDs mid-generation); empty = engine default (`auto`) |
 | `IMAGE` | main tag | image swap (e.g. back to a 0.7.3 build) |
 
 ## Hardware variants
@@ -223,5 +235,7 @@ smoke tests. The wrapper is env-driven; no patches needed to reconfigure.
 
 - Model pack: **Apache-2.0** (Qwen4-35B-A3B quantized/repacked derivative; not
   an official Qwen release). Engine Basalt: **MIT**. DFlash2 drafter:
-  **Apache-2.0** (RadixArk). CUDA base images: NVIDIA licenses.
+  **Apache-2.0** (RadixArk). Control-vector pair: **Apache-2.0**
+  (cxfcxf/qwen4-35b-cvec, recovered from SC117's abliteration). CUDA base
+  images: NVIDIA licenses.
 - This kit's own files: **MIT** (see `LICENSE`).
