@@ -1,216 +1,269 @@
-# Qwen4-35B-A3B on RTX 5090 — reproducible Basalt serving stack
+<h1 align="center">Qwen4-35B-A3B on a single RTX 5090</h1>
 
-One command reproduces the full serving stack tuned on **capella** (RTX 5090 32 GB,
-EPYC 4585PX, 46.6 GiB RAM): the pinned Basalt engine image, the 34.4 GB NVFP4
-model pack (downloaded from Hugging Face, hash-verified), the control wrapper
-with every tuning knob, the 5090 expert-placement profile, the standing
-refusal-dose vectors, and optional host tuning. ~937 tok/s realistic
-single-stream, 3.9K aggregate at 64 slots — see Performance below.
+<p align="center">
+  Serve Qwen4 locally with Basalt, Docker, and a 32 GB Blackwell GPU.<br>
+  <strong>NVFP4 weights</strong> · <strong>DFlash2 decoding</strong> · <strong>1,048,576-token context</strong> · <strong>64 request slots</strong>
+</p>
 
-Everything it fetches is public and permissively licensed (see Licenses).
-Nothing here needs capella's hardware, OS, or network.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#performance">Benchmarks</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#access-control">Access control</a> ·
+  <a href="VERSIONS.md">Build pins</a>
+</p>
 
-## What you get
+Run text and vision requests through a web console, the OpenAI-compatible Chat Completions API,
+or the Anthropic-compatible Messages API. The installer builds a pinned
+[Basalt](https://github.com/jesdga95/basalt) image, verifies the
+[34.4 GB model pack](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt), and installs a
+launcher with an expert placement profile tuned for the RTX 5090.
 
-- **Engine**: Basalt @ `e98ded51` (upstream `main` @ 2026-12-12, MIT) + the
-  bundled cvec-separate patch (rank-2 control-vector combine) built into
-  `basalt-qwen4:main-cvec-separate` (~5.9 GB image). Heads-up: `--version`
-  still prints `v0.7.3` — upstream never bumped the version string on main;
-  the image tag/sha is the identity.
-- **Model**: `Qwen4-35B-A3B-NVFP4.basalt` (34.4 GB, Apache-2.0) — weights,
-  tokenizer/chat protocol, vision tower, MTP + DFlash2 drafters in one file.
-  OpenAI- and Anthropic-compatible API.
-- **Refusal-dose vectors**: the SC117/cxfcxf rank-2 pair (2 × 214 KB,
-  Apache-2.0, sha256-verified) — the wrapper's standing `EXTRA_ARGS` dose.
-  If the download fails, the generated launcher starts stock instead
-  (warned, never fatal).
-- **Wrapper** `qwen4.sh`: start/stop/restart/status/logs + ~25 env knobs
-  (every default below is campaign-verified; see `VERSIONS.md`).
-- **Profile**: `qwen4exp-40x256-5090.prof` — expert placement tuned for the
-  RTX 5090 32 GB (other GPUs: set `PROFILE=` empty for engine auto-pick).
-- **Host tuning** (optional): sysctl (BBR/fq, dirty ratios, latency knob) +
-  NVMe poll queues. Boot-level tuning (kernel cmdline) is box-specific —
-  examples in `VERSIONS.md`, apply at your own discretion.
+| Solo coding | Solo prose | 64 concurrent clients | Cold prefill at 1M |
+|---:|---:|---:|---:|
+| **913** tok/s | **573** tok/s | **3,378** tok/s aggregate | **23,750** input tok/s |
 
-## Performance (RTX 5090 32 GB)
-
-Measured on capella, standing config (2026-12-14 re-verification):
-
-| metric | value |
-|---|---|
-| Realistic single-stream, sustained | ~937 tok/s |
-| Aggregate at 64 slots (10 s quick-saturation window) | 3,961 tok/s — 64/64 slots held, 574 W mean, no throttle |
-| Prefill, cold 16K-token class | ~39.7K tok/s |
-| Coding chat, greedy (qwengine-bench spec) | turn1 827 / turn2 775 tok/s |
-| Long-prompt window pp32768+tg256 (engine-side) | 1,483–1,576 tok/s |
-| TTFT | ~0.1 s warm, ~0.24 s cold prompts |
-| Determinism | greedy output bitwise-identical across reps |
-
-Same hardware, normalized: Qwen4-35B-A3B on one RTX 5090, single-stream decode
-on free-form text — the only class published numbers survive comparison in
-(256-token windows, structured/schema workloads, and concurrency aggregates
-all inflate). Community measurements, Dec 2026:
-
-| setup | decode tok/s | notes |
-|---|---|---|
-| **This stack, tuned (64 slots)** | **937** | realistic sustained; 3.9K aggregate at 64 slots |
-| NInfer (native artifact) | ~660 | its 1,289 headline is structured-output work |
-| Strata (IQ2_S + DFlash2) | 417–520 | QAT packs built for 32 GB cards |
-| qwen4_fast | 443–496 | its 975 headline is structured @4K |
-| Basalt, untuned community configs | 445–547 | same engine, stock flags/power |
-| vLLM (NVFP4, single 5090) | 234–254 | official recipe |
-| SGLang (NVFP4) | ~249 | official cookbook |
-| llama.cpp (UD-Q4_K_XL + MTP) | 175–254 | spread = quant/build variance |
-
-The landscape moves weekly — treat the comparison rows as point-in-time
-(Dec 2026) and re-check before quoting. Never blend workload classes.
-
-## Prerequisites
-
-- Linux x86_64 (any distro with Docker; capella runs CachyOS — not required)
-- NVIDIA driver (580+ branch) + **NVIDIA Container Toolkit**
-- A **Blackwell GPU, sm_120/121** (RTX 50xx / RTX PRO / GB20x). Older
-  architectures are NOT supported by the engine. 16 GB cards work — experts
-  that do not fit stay in system RAM (slower).
-- ≥ 50 GB free disk, `git` + `python3` (build mode), `curl` or `wget`
-- Docker daemon reachable by your user
+These numbers come from [four different workloads](#performance) on the same GPU.
+The default [control vectors and relaxed drafting](#model-behavior) change model behavior.
 
 ## Quick start
 
-One line — fetches the kit and runs the installer (~10-30 min; the 34.4 GB
-pack download dominates):
+### Prerequisites
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/slow4cyl/qwen4-rtx5090-stack/main/get.sh | bash
+- Linux x86-64 and an RTX 5090 with 32 GB of VRAM. The installer checks for Blackwell compute capability 12.0 or 12.1.
+- NVIDIA driver 580 or newer with CUDA 13 support, Docker, and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+- Bash, Git, Python 3, `curl`, and `sha256sum` or `shasum`.
+- At least 50 GiB free on the home filesystem. Allow extra space for Docker build layers.
+
+Check that your shell can see the GPU and reach Docker.
+
+```bash
+nvidia-smi --query-gpu=name,memory.total,compute_cap --format=csv
+docker info
 ```
 
-Installer flags pass after `--`, e.g. `... | bash -s -- --port 18186 --no-start`.
-Prefer to read or fork first? Clone the repo and run `./install.sh` (options
-below).
+### Install and start locally
 
-Then: API at `http://127.0.0.1:18185/v1` (OpenAI-compatible), web console at
-`http://127.0.0.1:18185/`, controls via `~/basalt-stack/start-stack.sh status|logs`
-(kit-generated launcher with paths/ports baked in; plain `qwen4.sh` needs the
-MODEL_DIR/CACHE_DIR/IMAGE/PORT env). The stack needs only a stock NVIDIA
-driver (580+) — the Docker image is driver-agnostic.
+> [!WARNING]
+> The launcher defaults to **all network interfaces** (`0.0.0.0`) with **no API key**.
+> The commands below keep the service on this machine. Include `HOST=127.0.0.1` on every
+> start or restart unless you intend to share it.
 
-### Options
+```bash
+git clone https://github.com/slow4cyl/qwen4-rtx5090-stack.git &&
+  cd qwen4-rtx5090-stack &&
+  ./install.sh --no-start &&
+  HOST=127.0.0.1 ~/basalt-stack/start-stack.sh start
+```
 
-| flag | effect |
+The installer downloads the model, checks its SHA-256 digest, and builds the engine.
+`--no-start` lets you set the network binding before the first launch. The last command
+starts the server in the background. Check readiness from a terminal.
+
+```bash
+~/basalt-stack/start-stack.sh status
+curl -fsS http://127.0.0.1:18185/health
+```
+
+When you see `"loaded": true`, open the [web console](http://127.0.0.1:18185/) or send a request.
+
+### Send your first request
+
+```bash
+curl -fsS http://127.0.0.1:18185/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "Qwen4-35B-A3B",
+    "messages": [{"role": "user", "content": "Explain a KV cache in two sentences."}],
+    "reasoning_effort": "none",
+    "max_tokens": 128,
+    "stream": false
+  }'
+```
+
+| Client or service | Address |
 |---|---|
-| `--mode load --image-tar FILE` | load a prebuilt image instead of compiling (~5.9 GB tar; zero build steps) |
-| `--prefix DIR` | install location (default `~/basalt-stack`) |
-| `--port N` | API port (default 18185) |
-| `--no-start` | install without launching |
-| `--install-host-tuning` | apply the optional sysctl/modprobe files (sudo, backups `.bak-kit`) |
-| `--skip-verify` | skip the pack sha256 check (not recommended) |
-| `--dry-run` | print the plan, change nothing |
+| OpenAI SDK base URL | `http://127.0.0.1:18185/v1` |
+| Anthropic Messages endpoint | `http://127.0.0.1:18185/v1/messages` |
+| Model discovery | [`/v1/models`](http://127.0.0.1:18185/v1/models) |
+| Web console | [`/`](http://127.0.0.1:18185/) |
+| Runtime statistics | [`/metrics`](http://127.0.0.1:18185/metrics) |
 
-`./uninstall.sh` removes container + image + prefix (host tuning reverts are
-printed, never auto-executed).
+## Performance
 
-## What gets downloaded
+**Reference machine** · RTX 5090 32 GB at a 600 W power limit · AMD EPYC 4585PX ·
+46.6 GiB RAM · Linux · CUDA 13.4.3 container · 14 December 2026
 
-| artifact | source | size | license |
-|---|---|---|---|
-| model pack | HF `jesdga/Qwen4-35B-A3B-Basalt` (sha256-verified: `09bc931b…7c0`) | 34.4 GB | Apache-2.0 |
-| engine source | GitHub `jesdga95/basalt` @ `e98ded51` + cvec-separate patch | ~100 MB | MIT |
-| cvec pair vectors | GitHub `cxfcxf/qwen4-35b-cvec` (sha256-verified) | 428 KB | Apache-2.0 |
-| build base (build mode) | Docker Hub `nvidia/cuda:13.4.3-devel/runtime-ubuntu24.04` | ~4 GB | NVIDIA |
+Each run started a fresh server with [Basalt `e98ded51`](VERSIONS.md), the
+[`cvec-separate` patch](config/patches/cvec-separate/), and an empty cache.
+Both runs used 64 slots, NVFP4 KV cache, DFlash2, and both control vectors.
+The headline figures average the two runs before rounding.
 
-## Using the wrapper
+### Generation
 
-```sh
-~/basalt-stack/qwen4.sh {start|stop|restart|status|logs}
+| Workload | Run 1 | Run 2 | Measurement |
+|---|---:|---:|---|
+| Coding, greedy | 912.8 | 913.3 | Engine tok/s, one client |
+| Prose, temperature 0.7 | 573.4 | 573.4 | Engine tok/s, one client |
+| 8 clients | 1,508 | 1,515 | Aggregate API tok/s |
+| 32 clients | 2,753 | 2,766 | Aggregate API tok/s |
+| 64 clients | 3,398 | 3,359 | Aggregate API tok/s |
+
+Solo results use the median of five 512-token generations for a Python LRU cache
+implementation and an explanation of why rivers meander. Both used seed 42 with reasoning
+off. Concurrent tests used 512-token essay requests and counted output tokens from the
+first request to the last completion in each wave. At 64 clients, each run included two
+waves. The 95th percentile time to first token was **1.93–1.96 seconds**.
+
+An [earlier test](VERSIONS.md) measured **3,961 tok/s** during a 10-second window with
+all slots busy. The API figures above include the time it takes to admit clients and
+finish the last responses.
+
+### Long context
+
+| Prompt size | Cold prefill | First response | Immediate replay |
+|---|---:|---:|---:|
+| 16,277 tokens | 32,652–35,439 tok/s | 484–523 ms | 19–20 ms |
+| 65,437 tokens | 38,796–38,814 tok/s | 1.71 s | 20–21 ms |
+| 999,898 tokens | 23,745–23,755 tok/s | 42.3 s | 128–134 ms |
+
+The model correctly returned a verification word placed halfway through each synthetic
+prompt. Both timing columns include the complete short answer. Repeating the longest
+prompt reused **999,893 tokens** from the cache.
+
+**All 64 slots share one KV cache.** The 1,048,576-token limit applies to a single
+conversation. The server cannot reserve that many tokens for every slot at once.
+Long conversations can displace model experts
+from VRAM, reducing decode speed even for short requests. Check `engine.expert_slots` and
+`engine.expert_total` in `/metrics` when comparing runs.
+
+> [!NOTE]
+> A repeated 64-slot greedy test on the reference build produced different tokens from
+> solo decoding in 2 of 64 slots. The four-slot test matched. If exact replay matters,
+> validate your workload at the concurrency you plan to use.
+
+## Configuration
+
+Use the generated `start-stack.sh` for kit installs. It calls [`qwen4.sh`](config/qwen4.sh)
+with the installation's model directory, cache directory, image, and port.
+
+```bash
+~/basalt-stack/start-stack.sh status  # Check the container and API
+~/basalt-stack/start-stack.sh logs    # Follow logs until Ctrl+C
 ```
 
-Every default is an env override, e.g.:
+Use `stop` to remove the running container and `start` to bring it back.
+A restart clears in-memory conversation state. Environment overrides apply to that launch.
+The container does not restart automatically after a reboot.
 
-```sh
-PORT=8080 ANSWER_ROOM= PLE_IO=direct ~/basalt-stack/qwen4.sh restart
-API_KEY_FILE=/data/api.key ...   # see Security
+### Model behavior
+
+Two settings are especially useful when comparing outputs with another Qwen4 deployment.
+
+- **Relaxed drafting** (`RELAXED=0.9`) affects sampled requests. It can accept a
+  high-probability draft token even when the target model sampled a different token.
+  Set `RELAXED=` for strict drafting.
+- **Control vectors** apply two separate projections at strength 1.0 on layers 8–33.
+  They reduce the likelihood of refusals. Set `EXTRA_ARGS=` to disable them. The generated launcher
+  also disables them if the installer cannot verify both downloads.
+
+To run with strict drafting and no control vectors, use the following command.
+
+```bash
+HOST=127.0.0.1 RELAXED= EXTRA_ARGS= ~/basalt-stack/start-stack.sh restart
 ```
 
-Key knobs (full list: `qwen4.sh` header comments):
+<details>
+<summary><strong>Runtime settings</strong></summary>
 
-| knob | default | meaning |
+| Variable | Default | Purpose |
 |---|---|---|
-| `MAX_RUNNING` | 64 | concurrent slots — standing default per user directive 2026-12-13 (64 = engine ceiling; >64 dies at arg validation). Aggregate rises 1092→3249 tok/s over 4→64 while per-stream falls 275→51 (slot-sweep verdict); the 128-slot rebuild was rejected |
-| `PLE_IO` | direct | n-gram table path: `direct` (SSD reads, frees ~10.7 GiB RAM) vs `ram` (page-locked; prefer `ram` only when RAM ≥ 60 GiB) |
-| `SCRIPT_FILTER` | auto | suppresses stray-CJK/foreign-script failures (issue #1638); zero cost when unhit |
-| `ROUTE_PRIOR` | off | lossy router bias toward VRAM experts — A/B showed no gain; leave off |
-| `RELAXED` | 0.9 | sampled-request draft relaxation (speed vs exactness) |
-| `PROMPT_CACHE` | 6 | conversation checkpoints (~118 MiB RAM each) |
-| `CONN_CACHE_MIB` / `CONN_CACHE_EVICTION` | 4096 / lru | parked-conversation cache |
-| `KV_RESIDENT` | off | stream KV from RAM, free VRAM for experts (bitwise-identical output; unproven benefit — experiment only) |
-| `BASALT_ENV` | — | comma-separated engine env passthrough (`NAME=val,NAME2=val2` → `docker -e`) |
-| `EXTRA_ARGS` | cvec pair @1.0 | standing refusal dose (SC117/cxfcxf rank-2 pair, layers 8-33, separate combine; user directive 2026-12-13) — needs the cvec-separate image + vector files; `EXTRA_ARGS=` = stock |
-| `ANSWER_ROOM` | 0 | output tokens reserved for closing thinking/answer; 0 = opt out (Jrod 1M-QSA-collapse fix, 2026-12-14: `auto` re-serializes deep-context token IDs mid-generation); empty = engine default (`auto`) |
-| `IMAGE` | main tag | image swap (e.g. back to a 0.7.3 build) |
+| `MAX_RUNNING` | `64` | Maximum concurrent requests. Lower it to allocate fewer slots. |
+| `MAX_CONTEXT` | `1048576` | Token limit per conversation. |
+| `KV` / `KV_POOL` | `nvfp4` / `on` | KV storage format and shared allocation. |
+| `DRAFTER` | `dflash2` | Speculative decoder. The pack also includes MTP. |
+| `PREFILL_CHUNK` | `auto:8192` | Automatic prompt processing chunk size with an 8,192-token cap. |
+| `PROFILE` | RTX 5090 profile | Use `PROFILE=` for automatic placement on another supported GPU. |
+| `VRAM_RESERVE_MIB` | `700` | Headroom for graphs and temporary buffers. |
+| `PLE_IO` | `direct` | Reads from SSD, saving about 10.7 GiB of pinned host RAM versus `ram`. |
+| `PROMPT_CACHE` | `6` | Number of prompt checkpoints. |
+| `CONN_CACHE_MIB` | `4096` | RAM budget for parked conversations, excluding idle slots' own snapshots. |
+| `ANSWER_ROOM` | `0` | Disables automatic token reservation for the final answer. Use `ANSWER_ROOM=` for engine defaults. |
+| `SCRIPT_FILTER` | `auto` | Automatic output script filtering. |
+| `EXTRA_ARGS` | Control-vector flags | Replaces the entire extra argument list when set. |
+| `BASALT_ENV` | Empty | Comma-separated `NAME=value` pairs passed into Docker. |
 
-## Hardware variants
+</details>
 
-- **16 GB cards**: works — experts that do not fit stay in RAM (the engine
-  handles placement). Expect meaningfully lower throughput.
-- **≥ 60 GiB system RAM**: `PLE_IO=ram` becomes viable (page-locked table);
-  on smaller RAM keep `direct` (campaign data: speed-neutral, frees 10.7 GiB).
-- **Non-5090 GPUs**: drop the profile (`PROFILE=` empty → engine auto-pick);
-  the bundled `.prof` is 5090-32GB-specific.
-- **Very large contexts**: KV is elastically shared with the expert cache; at
-  8×1M slots the pool is ~2.2× oversubscribed and admission control kicks in
-  (queue / answer-room caps). Organic usage stays far below.
+<details>
+<summary><strong>Installer options and host tuning</strong></summary>
 
-## Security
+| Option | Effect |
+|---|---|
+| `--prefix DIR` | Change the installation directory from `~/basalt-stack`. |
+| `--port N` | Set the port recorded in the launcher. Default is `18185`. |
+| `--no-start` | Install without launching the container or running the automatic smoke test. |
+| `--mode load --image-tar FILE` | Load a Docker archive tagged `basalt-qwen4:main-cvec-separate` instead of compiling. |
+| `--dry-run` | Print the installation plan. |
+| `--install-host-tuning` | Apply the optional [host settings](host-tuning/) using sudo. |
+| `--skip-verify` | Bypass the model checksum. Leave verification enabled for normal installs. |
 
-The API binds **0.0.0.0 with no key** by default (the wrapper keeps capella's
-behavior). Before exposing the port:
+The [bootstrap script](get.sh) downloads the current `main` archive and forwards these
+options to the installer.
 
-```sh
-# key file OUT of the process list (engine reads its first line):
-echo "$(openssl rand -hex 24)" > ~/.cache/basalt-qwen4/api.key   # host path of the /data mount
-API_KEY_FILE=/data/api.key ~/basalt-stack/qwen4.sh restart
+Host tuning changes system-wide networking, memory, and NVMe behavior.
+Review the files first. The installer backs up existing files with a `.bak-kit` suffix.
+The NVMe module setting takes effect on the next module load or reboot.
+
+</details>
+
+## Access control
+
+For local use, keep the loopback binding. To require a key for API requests, create
+the file in the installation's cache directory. Docker mounts that directory at `/data`.
+
+```bash
+(set -C && umask 077 && openssl rand -hex 32 > ~/basalt-stack/cache/api.key) &&
+  HOST=127.0.0.1 API_KEY_FILE=/data/api.key ~/basalt-stack/start-stack.sh restart
 ```
 
-Then update every client (add `Authorization: Bearer <key>` or `x-api-key`).
-`/health`, `/api/health` and the web console stay open regardless. Client-first
-ordering matters if the client is an agent that talks through this server —
-update the client config while the server is still keyless, then restart the
-server. Firewall the port to your LAN regardless.
-
-## Host tuning (optional)
-
-`host-tuning/` contains the campaign-verified sysctl/modprobe files
-(inference-host: BBR+fq, dirty ratios, map/aio limits; latency:
-`tcp_slow_start_after_idle=0`; zram: swappiness 100 — requires a zram swap
-device, harmless without; nvme-poll: `poll_queues=1`). Apply with
-`--install-host-tuning` or manually (backups `.bak-kit`). Boot-level kernel
-cmdline tuning (mitigations, THP=always, governor/EPP, ASPM off, NVMe APST
-off) is hardware-specific — examples documented in `VERSIONS.md`; the stack
-runs fine without them.
-
-## Forking & updating
-
-Fork/clone freely — pins live in `VERSIONS.md` (engine sha, pack sha256,
-image tag, CUDA_TAG). To track upstream: bump the engine sha in `install.sh`
-+ `VERSIONS.md`, rebuild (`./install.sh` again reuses the pack), re-run your
-smoke tests. The wrapper is env-driven; no patches needed to reconfigure.
+The command uses OpenSSL and refuses to overwrite an existing key.
+Configure clients to send `Authorization: Bearer <key>` or `x-api-key: <key>`.
+Include `API_KEY_FILE` again on future starts. The health endpoints and web console
+remain accessible without the key. If you share the server, restrict network access
+to trusted clients. The wrapper uses host networking and grants the container
+`SYS_ADMIN` and `SYS_NICE`. Use a trusted image.
 
 ## Troubleshooting
 
-- **GPU not visible in container** → NVIDIA Container Toolkit not installed/registered.
-- **Pack hash mismatch** → delete `models/Qwen4-35B-A3B-NVFP4.basalt*` and re-run (download is resumable).
-- **Slow load / smoke timeout** → 34 GB pack reads dominate cold start; the
-  script allows 180 s; on slow disks raise the loop or start manually.
-- **Container name collision** → the wrapper uses `basalt-qwen4`; override with
-  `CONTAINER=...` env or remove the old one.
-- **OOM / slow on 16 GB cards** → expected; experts live in RAM. Keep
-  `MAX_RUNNING` low (1-2) and context modest.
+| Symptom | What to check |
+|---|---|
+| Installer finds an existing `basalt-qwen4` container | Inspect it with `docker ps -a --filter name=basalt-qwen4`. An existing install can usually be started directly. |
+| GPU unavailable inside Docker | Check that the NVIDIA Container Toolkit is installed and registered with Docker. |
+| Source clone fails or flag generation reports a missing `cvec-combine` row | Update older copies of the kit. Retry with a fresh `--prefix` to avoid partially patched source. |
+| Model checksum fails | Compare the digest with [VERSIONS.md](VERSIONS.md). Move the mismatched pack aside before downloading again. |
+| Server appears stuck loading | Check `~/basalt-stack/start-stack.sh logs` and `/health`. With authentication enabled, an unauthenticated `/v1/models` check can fail even when the model is loaded. |
+| Generation slows after long chats | Check expert residency, cache restores, and concurrent requests in `/metrics`. |
+| Response ends before the answer | Increase the output budget or lower the client's reasoning effort. |
 
-## Licenses
+## Removal
 
-- Model pack: **Apache-2.0** (Qwen4-35B-A3B quantized/repacked derivative; not
-  an official Qwen release). Engine Basalt: **MIT**. DFlash2 drafter:
-  **Apache-2.0** (RadixArk). Control-vector pair: **Apache-2.0**
-  (cxfcxf/qwen4-35b-cvec, recovered from SC117's abliteration). CUDA base
-  images: NVIDIA licenses.
-- This kit's own files: **MIT** (see `LICENSE`).
+From the cloned repository, run `./uninstall.sh`. For a custom installation, use
+`PREFIX=/path/to/install ./uninstall.sh`. Review the confirmation carefully.
+Removal deletes the container, image, and **entire installation directory**, including
+the model pack and cache. Restore any host tuning separately from your backups.
+
+## Credits and licenses
+
+This kit is [MIT licensed](LICENSE). See [VERSIONS.md](VERSIONS.md) for exact revisions,
+checksums, and the tuning history. The engine can report `v0.7.3` across different builds.
+Use the Git revision and Docker image ID to identify a build. The NVFP4 pack is a
+community repack of Qwen4.
+
+| Component | Source | License |
+|---|---|---|
+| Basalt engine | [jesdga95/basalt at e98ded51](https://github.com/jesdga95/basalt/tree/e98ded51ac173551e9512fbaabc67fb7473f9b80) | MIT |
+| Qwen4-35B-A3B NVFP4 pack | [jesdga/Qwen4-35B-A3B-Basalt](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt) | Apache-2.0 |
+| DFlash2 drafter | [RadixArk](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) | Apache-2.0 |
+| Control vectors | [cxfcxf/qwen4-35b-cvec](https://github.com/cxfcxf/qwen4-35b-cvec) | Apache-2.0 |
+| CUDA 13.4.3 base images | [NVIDIA CUDA](https://hub.docker.com/r/nvidia/cuda) | NVIDIA terms |
