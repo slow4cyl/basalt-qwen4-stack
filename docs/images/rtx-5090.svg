@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1440 480" width="1440" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Qwen4 on the RTX 5090</title>
+  <desc id="desc">A twin-fan graphics card above luminous green circuit traces. Basalt local inference with Qwen4-35B-A3B, NVFP4 and DFlash2.</desc>
+  <defs>
+    <clipPath id="panel"><rect width="1440" height="480" rx="24"/></clipPath>
+    <clipPath id="case"><path d="M-299-129H299L323-105V105L299 129H-299L-323 105V-105Z"/></clipPath>
+    <linearGradient id="bg" x2="1" y2=".26"><stop stop-color="#080b10"/><stop offset=".58" stop-color="#131923"/><stop offset="1" stop-color="#0d171a"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#a3ff4d" stop-opacity=".39"/><stop offset="1" stop-color="#68fc7a" stop-opacity="0"/></radialGradient>
+    <linearGradient id="flow"><stop stop-color="#c1ff51" stop-opacity="0"/><stop offset=".26" stop-color="#c1ff51" stop-opacity=".55"/><stop offset="1" stop-color="#cdff52"/></linearGradient>
+    <linearGradient id="edge" x2=".83" y2=".83">
+      <stop stop-color="#d4dbda"/><stop offset=".18" stop-color="#5d6878"/><stop offset=".37" stop-color="#242a34"/><stop offset=".61" stop-color="#9ba7b6"/><stop offset=".83" stop-color="#434c57"/><stop offset="1" stop-color="#c8f49d"/>
+    </linearGradient>
+    <linearGradient id="frame" x2=".72" y2="1"><stop stop-color="#697582"/><stop offset=".39" stop-color="#222a35"/><stop offset=".74" stop-color="#495464"/><stop offset="1" stop-color="#161d23"/></linearGradient>
+    <linearGradient id="steel" x2="1" y2=".1"><stop stop-color="#384451"/><stop offset=".23" stop-color="#171c24"/><stop offset=".47" stop-color="#4c5663"/><stop offset=".82" stop-color="#222a32"/><stop offset="1" stop-color="#161a23"/></linearGradient>
+    <linearGradient id="foil" x2=".92" y2=".29"><stop stop-color="#121821"/><stop offset=".54" stop-color="#424d5b"/><stop offset=".86" stop-color="#707d88"/><stop offset="1" stop-color="#344246"/></linearGradient>
+    <radialGradient id="hub" cx=".32" cy=".21" r=".8"><stop stop-color="#76838e"/><stop offset=".6" stop-color="#303944"/><stop offset="1" stop-color="#131a22"/></radialGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1.25" fill="#92aaa9" opacity=".26"/></pattern>
+    <pattern id="fins" width="7" height="12" patternUnits="userSpaceOnUse"><rect width="7" height="12" fill="#060a0e"/><path d="M1 0V12" stroke="#4a5966" stroke-width="2"/><path d="M3 0V12" stroke="#212e36"/></pattern>
+    <pattern id="vent" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="skewX(-24)"><path d="M1 0V8" stroke="#070d12" stroke-width="4"/></pattern>
+    <pattern id="bus" width="5" height="14" patternUnits="userSpaceOnUse"><rect width="4" height="14" fill="#dbc085"/></pattern>
+    <path id="trace" d="M414 550 638 477 844 249 1101 166 1225 31 1550-75" fill="none"/>
+    <g id="traces" stroke="url(#flow)" stroke-width="1.75">
+      <use xlink:href="#trace"/><use xlink:href="#trace" x="16"/><use xlink:href="#trace" x="32"/><use xlink:href="#trace" x="48"/><use xlink:href="#trace" x="64"/><use xlink:href="#trace" x="80"/>
+    </g>
+    <g id="blade">
+      <path d="M-13-18Q-68-61-16-103A104 104 0 0 1 30-99Q-5-72 14-30L3-16Z" fill="url(#foil)" stroke="#0b1118" stroke-width="2"/>
+      <path d="M-15-21Q-64-60-16-101L-6-102" fill="none" stroke="#bbcdd4" stroke-opacity=".65" stroke-width="1.4"/>
+      <path d="M8-35Q-6-68 24-96" fill="none" stroke="#26333c" stroke-width="2"/>
+    </g>
+    <g id="quarter"><use xlink:href="#blade"/><use xlink:href="#blade" transform="rotate(30)"/><use xlink:href="#blade" transform="rotate(60)"/></g>
+    <g id="fan">
+      <circle r="118" fill="#090e14" stroke="url(#edge)" stroke-width="4"/>
+      <circle r="111" fill="url(#fins)" stroke="#0b1215" stroke-width="6"/>
+      <circle r="106" fill="#05080d" fill-opacity=".52" stroke="#85a485" stroke-width="1.3"/>
+      <use xlink:href="#quarter"/><use xlink:href="#quarter" transform="rotate(90)"/><use xlink:href="#quarter" transform="rotate(180)"/><use xlink:href="#quarter" transform="rotate(270)"/>
+      <circle r="34" fill="#0d1219" stroke="#46515c" stroke-width="2"/>
+      <circle r="29" fill="url(#hub)" stroke="#7e8997" stroke-width="1.5"/>
+      <circle r="22" fill="#1c222a" stroke="#0f1419"/>
+      <path d="M-15 7 -6-8H0L-9 7ZM-5 7 4-8H10L1 7ZM5 7 14-8H20L11 7Z" fill="#ceff63" transform="scale(.82)"/>
+      <circle r="114" fill="none" stroke="#c5ff54" stroke-dasharray="80 278.14" stroke-width="3"/>
+    </g>
+    <g id="bolt"><circle r="5" fill="#0e1318" stroke="#8b98a0"/><path d="M-2 0H2M0-2V2" stroke="#b0bac2"/></g>
+    <g id="corners"><use xlink:href="#bolt" x="-301" y="-106"/><use xlink:href="#bolt" x="-301" y="106"/><use xlink:href="#bolt" x="301" y="-106"/><use xlink:href="#bolt" x="301" y="106"/></g>
+    <g id="slashes"><path d="M0 18 10 0H20L10 18ZM16 18 26 0H36L26 18ZM32 18 42 0H52L42 18Z" fill="#b4f84a"/></g>
+  </defs>
+  <g clip-path="url(#panel)">
+    <rect width="1440" height="480" fill="url(#bg)"/>
+    <rect x="568" width="872" height="480" fill="url(#dots)"/>
+    <ellipse cx="1108" cy="290" rx="510" ry="350" fill="url(#halo)"/>
+    <g opacity=".24" stroke="#9eb3c0" fill="none">
+      <path d="M549 0V480M588 0V480M0 435H1440M0 44H1440" stroke-dasharray="1 9"/>
+      <path d="M537 44h24m-12-12v24M537 435h24m-12-12v24M1372 44h24m-12-12v24M1372 435h24m-12-12v24"/>
+    </g>
+    <use xlink:href="#traces" transform="translate(-105 -102)" opacity=".47"/>
+    <use xlink:href="#traces" transform="translate(-52 -66)" opacity=".7"/>
+    <use xlink:href="#traces" transform="translate(128 86)"/>
+    <use xlink:href="#traces" transform="translate(305 116)" opacity=".56"/>
+    <g transform="matrix(.93 -.299 .38 .79 1015 221)">
+      <path d="M-302-108H302L324-84V132L298 158H-300L-324 132V-84Z" transform="translate(-20 59)" fill="#03060b" opacity=".53"/>
+      <path d="M-295-135H305L326-109V104L305 133H-298L-327 108V-112Z" transform="translate(-20 47)" fill="#070c11" stroke="#7e8f8d" stroke-width="2"/>
+      <path d="M-323-105 -345-58V149L-319 174 -299 129 -323 105Z" fill="url(#steel)" stroke="#99a6a5"/>
+      <path d="M-299 129H299L323 105 303 151 278 176H-319Z" fill="url(#steel)" stroke="#131d24"/>
+      <path d="M-294 136H272L259 167H-307Z" fill="url(#vent)"/>
+      <path d="M-238 131H-43L-63 174H-258Z" fill="#11161e"/>
+      <path d="M-220 177H-176V191H-220ZM-165 177H-13V191H-165Z" fill="url(#bus)"/>
+      <text x="-228" y="158" fill="#e9efed" font-family="Arial,sans-serif" font-weight="700" font-size="15" letter-spacing="2">RTX 5090</text>
+      <path d="M-116 151H-67M-122 158H-73" stroke="#c2ff64" stroke-width="3"/>
+      <rect x="-325" y="-131" width="650" height="262" fill="url(#fins)" clip-path="url(#case)"/>
+      <path d="M-299-129H299L323-105V105L299 129H-299L-323 105V-105Z" fill="none" stroke="url(#edge)" stroke-width="8"/>
+      <path d="M-32-125H34L73-94 42 0 73 94 34 125H-32L-73 94 -42 0 -73-94Z" fill="url(#frame)" stroke="url(#edge)" stroke-width="3"/>
+      <path d="M-68-105 73 107M68-105 -73 107" stroke="#0b1318" stroke-width="20"/>
+      <path d="M-68-105 73 107M68-105 -73 107" stroke="url(#edge)" stroke-width="12"/>
+      <path d="M-37-93 -1-38 36-93M-37 93 -1 38 36 93" fill="none" stroke="#c6ff69" stroke-width="3"/>
+      <path d="M-305-95V92M305-95V92" stroke="url(#frame)" stroke-width="22"/>
+      <use xlink:href="#fan" x="-173"/><use xlink:href="#fan" x="173"/>
+      <use xlink:href="#corners"/>
+      <path d="M-292 129H-90M-33 129H180M230 129H295L322 103" fill="none" stroke="#c9fc8a" stroke-width="2.5"/>
+    </g>
+    <g font-family="Arial, Liberation Sans, sans-serif">
+      <use xlink:href="#slashes" x="68" y="68"/>
+      <text x="139" y="85" font-size="22" font-weight="700" letter-spacing="3.3" fill="#ced7df">BASALT  /  LOCAL AI</text>
+      <text x="59" y="228" fill="#f5f8ff" font-size="148" letter-spacing="-8" font-weight="700">Qwen4</text>
+      <text x="64" y="337" fill="#b6f853" font-size="108" font-weight="700" letter-spacing="-5">RTX 5090</text>
+      <text x="70" y="404" fill="#c0cbd5" font-size="28" font-weight="500" letter-spacing="1">35B-A3B  ·  NVFP4  ·  DFlash2</text>
+    </g>
+  </g>
+</svg>

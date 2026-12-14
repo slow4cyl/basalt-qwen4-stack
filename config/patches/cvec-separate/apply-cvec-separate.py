@@ -173,6 +173,13 @@ insert_lines(
     add_indent=False,
 )
 
+# The generator fills existing table rows and rejects missing keys.
+insert_lines(
+    "docs/configuration/index.md",
+    "| `cvec-dir` |",
+    ["| `cvec-combine` |"],
+)
+
 # ---- 6. regenerate the flag table (flag_table.inc, --help, docs rows, server parser)
 subprocess.run([sys.executable, "tools/flags/gen.py"], check=True)
 print("gen.py done")

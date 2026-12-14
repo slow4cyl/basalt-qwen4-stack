@@ -4,8 +4,8 @@
 set -uo pipefail
 
 PREFIX="${PREFIX:-$HOME/basalt-stack}"
-IMAGE_TAG="basalt-qwen4:main-cvec-separate"
-CONTAINER="basalt-qwen4"
+IMAGE_TAG="basalt-qwen4:perf-p2b4"
+CONTAINER="${CONTAINER:-basalt-qwen4}"
 
 FORCE=0
 [ "${1:-}" = "--force" ] && FORCE=1
@@ -29,6 +29,6 @@ fi
 
 echo
 echo 'Host tuning revert (if you applied it with --install-host-tuning):'
-echo '  sudo rm -f /etc/sysctl.d/99-inference-host.conf* /etc/sysctl.d/99-latency-tuning.conf* /etc/sysctl.d/99-zram.conf.bak-kit /etc/modprobe.d/99-nvme-poll.conf.bak-kit'
-echo '  # then restore your own versions from the .bak-kit files and run: sudo sysctl --system'
+echo '  Check the original files in /etc/sysctl.d and /etc/modprobe.d.'
+echo '  Restore your .bak-kit files before removing settings. Then run sudo sysctl --system.'
 echo 'done.'

@@ -5,6 +5,7 @@
 #include <cuda_runtime.h>
 
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 namespace basalt::kernels {
@@ -164,8 +165,8 @@ bool cvec_upload(const std::vector<float>& dir, const std::vector<float>& s, int
                  const std::vector<float>& dir2, const std::vector<float>& s2) {
     if (n_embd < 1 || n_embd > (int64_t) THREADS * MAXK) { err = "control vector: unsupported n_embd"; return false; }
     if (s.empty() || dir.size() != s.size() * (size_t) n_embd) { err = "control vector: bad table sizes"; return false; }
-    const bool two = !dir2.empty();
-    if (two != s2.empty() || (two && (dir2.size() != dir.size() || s2.size() != s.size()))) {
+    const bool two = !dir2.empty(), two_s = !s2.empty();
+    if (two != two_s || (two && (dir2.size() != dir.size() || s2.size() != s.size()))) {
         err = "control vector: the second direction's tables must match the first";
         return false;
     }

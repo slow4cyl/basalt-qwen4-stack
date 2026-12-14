@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
-# Basalt (current main), built for Qwen4-35B-A3B / RTX 5090 (sm_120a) only.
+# Basalt (e98ded51 with both kit patches), built for Qwen4-35B-A3B / RTX 5090 (sm_120a) only.
 # Upstream moved the Python venv into the cmake build (uv + pyproject.toml +
 # uv.lock; requirements.txt no longer exists) — mirrored here from their
 # root Dockerfile. The ENTRYPOINT stays bare CLI (the qwen4.sh wrapper passes
 # full args; upstream's config-file entrypoint is deliberately NOT adopted).
-# Build context: this repository root.
-#   docker build -f Dockerfile.qwen4 -t basalt-qwen4:0.7.3 .
+# Build from the patched Basalt checkout produced by install.sh.
+#   docker build -f Dockerfile.qwen4 -t basalt-qwen4:perf-p2b4 .
 
 ARG CUDA_TAG=13.4.3
 ARG BASALT_MODELS=qwen4exp

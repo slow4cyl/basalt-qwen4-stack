@@ -1,0 +1,23 @@
+Identical matching replies 8840 in 52 cycles
+Eight x 52 encoder and dialect checks, binaries and patch hashes confirmed
+paired checks Y throughput and p95 exceptions []
+deep {'run': 'Q-p4longy-long', 'first_prompt': '999898', 'cold_tps': '25202.9', 'warm_visible_ms': '103.64', 'other_prompt': '389896', 'other_cold_tps': '31101.9', 'switch14_s': '10.074', 'return_large_ms': '441.45', 'return_small_ms': '66.96', 'sequence_s': '64.786', 'keys_out_of5': '5', 'experts_low': '8510', 'max_mib': '31396', 'code_changes': '0', 'all_changed': '0', 'reused_large': '999897', 'reused_small': '389891', 'low_expert_digest_count': '2', 'full_expert_digest_count': '1', 'recovery_at_switch': '3'}
+deep {'run': 'Y-p4longy-long', 'first_prompt': '999898', 'cold_tps': '25182.9', 'warm_visible_ms': '104.99', 'other_prompt': '389896', 'other_cold_tps': '31063.0', 'switch14_s': '10.076', 'return_large_ms': '443.28', 'return_small_ms': '68.09', 'sequence_s': '64.838', 'keys_out_of5': '5', 'experts_low': '8510', 'max_mib': '31396', 'code_changes': '0', 'all_changed': '0', 'reused_large': '999897', 'reused_small': '389891', 'low_expert_digest_count': '2', 'full_expert_digest_count': '1', 'recovery_at_switch': '3'}
+cycles 56 elapsed seconds 1805.24 request counter delta 17080
+streamed load replies 9408 JSON IDs 3584 tool IDs 3584 image replies 112 recovered disconnects 56
+burst8 n 56 tok/s min median max 1511.688 1528.4045 1540.488
+burst32 n 56 tok/s min median max 2809.337 2846.4735 2883.474
+burst64 n 56 tok/s min median max 3696.386 3767.4615000000003 3834.836
+mixed64 n 19 tok/s min median max 3604.591 3650.8 3694.542
+field64 n 19 tok/s min median max 3154.106 3188.954 3269.013
+code64 n 18 tok/s min median max 3736.217 3805.2844999999998 3848.983
+peak Celsius 68.72 peak MiB 29842
+compared 9408 differences 0 complete cycles 56
+return hit count 56 reused min max 65431 65493 read min max 5 5
+cold ms median 1859.08 return ms median 52.97
+Matching cycles from the prior deployment passed the performance checks
+native p4native-x404Q1 PASS 3705.68 tok/s
+native p4native-x404Q2 PASS 3711.57 tok/s
+native p4longy-x404Yhot PASS 3755.25 tok/s
+Throughput, retrieval, latency, identity and clock checks passed for Y p4longy
+Qualification recorded Y

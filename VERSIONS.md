@@ -1,125 +1,68 @@
-# VERSIONS — pins & reference facts (as of 2026-12-14)
+# Build and configuration
 
-## Hard pins
+[README](README.md) · [Performance and methods](benchmarks/README.md) · [Launcher](config/qwen4.sh)
 
-| component | pin | source | license |
-|---|---|---|---|
-| Engine | `jesdga95/basalt` @ `e98ded51ac173551e9512fbaabc67fb7473f9b80` (upstream main @ 2026-12-12 19:28 UTC; `--version` prints v0.7.3 — never bumped) | github.com/jesdga95/basalt | MIT |
-| Model pack | `Qwen4-35B-A3B-NVFP4.basalt`, 34,384,266,513 B (34.4 GB / 32.0 GiB) | HF `jesdga/Qwen4-35B-A3B-Basalt` | Apache-2.0 |
-| Pack sha256 | `09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0` | HF model card | — |
-| Image tag | `basalt-qwen4:main-cvec-separate` (~5.9 GB) — e98ded51 + cvec-separate patch | built by install.sh | — |
-| Build base | `nvidia/cuda:13.4.3-devel-ubuntu24.04` + `-runtime-ubuntu24.04` | Docker Hub | NVIDIA |
-| Build flags | `BASALT_MODELS=qwen4exp`, `CMAKE_CUDA_ARCHITECTURES=120` (sm_120a), Release | Dockerfile.qwen4 | — |
-| Drafter | DFlash2 bundled in pack (Q8_0/BF16 projections) — default on one card; pack also carries the 2026-12-07-updated MTP head | pack | Apache-2.0 |
-| cvec patch | `config/patches/cvec-separate/` (apply script + 3 replacement files; md5 94801ae7 / 678bc124 / c68e7196 / 8dc49f30) — anchor-guarded, regenerates the flag table via the tree's gen.py | capella-built 2026-12-13 | — |
-| Refusal-dose vectors | `qwen4-35b-cvec.gguf` (214,304 B, sha256 `eba9e503…c515`) + `qwen4-35b-cvec-dir2.gguf` (214,304 B, sha256 `419463e4…93e8a`) | GitHub `cxfcxf/qwen4-35b-cvec` | Apache-2.0 |
+The 14 December 2026 preset uses the four-row DFlash2 engine with the 4,160 MiB checkpoint pool. The API still identifies itself as Basalt `v0.7.3` across several revisions. Check the source revision, patches and binary when comparing machines.
 
-## Wrapper defaults (qwen4.sh, campaign-verified)
+## What gets built
 
-`IMAGE=basalt-qwen4:main-cvec-separate` · `HOST=0.0.0.0` · `PORT=18185` ·
-`MAX_CONTEXT=1048576` · `MAX_RUNNING=64` (standing, user directive 2026-12-13;
-engine ceiling kMaxBatchSlots=64) · `KV=nvfp4` · `KV_POOL=on` ·
-`VRAM_RESERVE_MIB=700` · `DRAFTER=dflash2` · `--spec 8 --suffix-draft 3` (engine
-defaults; normalization clamps spec to min(spec+2,8)) · `--ram-reserve-mib 2048` ·
-`PROFILE=/models/qwen4exp-40x256-5090.prof` · `RELAXED=0.9` · `PROMPT_CACHE=6` ·
-`ROUTE_PRIOR=` (off) · `PREFILL_CHUNK=auto:8192` (2026-12-12: confirmed gain, was auto:16384) · `PROFILE_SAVE=/data/expert-profile-learned.prof` ·
-`PLE_IO=direct` · `SCRIPT_FILTER=auto` · `CONN_CACHE_MIB=4096` ·
-`EXTRA_ARGS=` cvec pair @1.0 (standing dose, user directive 2026-12-13) · `ANSWER_ROOM=0` (2026-12-14) ·
-restart policy: `no` (deliberate).
+| Component | Reference |
+|---|---|
+| Basalt | [`e98ded51ac173551e9512fbaabc67fb7473f9b80`](https://github.com/jesdga95/basalt/tree/e98ded51ac173551e9512fbaabc67fb7473f9b80) |
+| Local changes | [Separate control vectors](config/patches/cvec-separate/) and [DFlash2 scheduling](config/patches/dflash2-5090.patch) |
+| CUDA | `nvidia/cuda:13.4.3-devel-ubuntu24.04` and `nvidia/cuda:13.4.3-runtime-ubuntu24.04` |
+| [Docker build](config/Dockerfile.qwen4) | Release, `BASALT_MODELS=qwen4exp`, `CMAKE_CUDA_ARCHITECTURES=120` |
+| Image tag | `basalt-qwen4:perf-p2b4` |
+| Pack | [Qwen4-35B-A3B-NVFP4.basalt](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt), 34,384,266,513 bytes with bundled DFlash2 and MTP heads |
+| Placement | [5090 expert profile](config/models/qwen4exp-40x256-5090.prof), adaptive swapping enabled |
 
-Empty-value semantics: every knob uses `${VAR-default}` — an explicit empty
-value means off/omit (the colon form `${VAR:-default}` silently defeats this;
-do not "fix" it back).
+The installer checks out the exact revision, applies the vector changes, regenerates the flags, and patches DFlash2. It checks the [13 changed files](config/patches/engine.sha256) against the tested tree before invoking Docker. Reruns check already patched sources. A prebuilt archive bypasses compilation and source checks. Supply an archive you trust.
 
-## Campaign verdicts behind the defaults (2026-12-11/12, capella)
+## Checksums
 
-- **Main rebuild over 0.7.3**: keep_main=YES — sampled 542.0±29.2 vs 516.5±17.4
-  (Δ+25.5 > thr 22.7), greedy 696.9±3.4 vs 662.0±3.2 (Δ+34.8 > thr 5.4),
-  md5 byte-identical across engines, acc/dl flat. (Route-prior-OFF config.)
-- **ple-io direct vs ram**: speed-neutral (Δ within noise), greedy md5 identical,
-  frees the 10.7 GiB page-locked n-gram table → adopted `direct` for headroom.
-- **script-filter auto**: no speed regression; mitigates stray-CJK failures (#1638).
-- **route-prior 3**: NOT faster (Δ−13.7 vs thr ±21.2), quality flat, lossy +
-  nondeterministic → default OFF.
-- **kv-resident / QSA cap / smaller conversation cache**: all rejected in the
-  Phase-4 window (no signal / quality cost).
-- 4-slot Pareto-era numbers (C-table, 2.41× burst scaling, ±22.6/±74.3
-  thresholds) are config-dependent history, not current guidance.
-- **prefill auto:8192 (V01) — CONFIRMED + IMPLEMENTED as wrapper default
-  (2026-12-12)**: run3 local +2197 (z +16.7, both reps elevated); same-session
-  confirmation A/B n=12: 41,883 -> 45,012 (+3129; parity-split +4315/+1944 —
-  consistent in both bimodal states; new-config sd 943 vs old 5024 = tighter);
-  single 550.4 and p64c 52,174 unaffected. Backup: qwen4.sh.bak-20261212-pre-prefill8192.
-  auto:32768 remains AVOID (p64c ~-6%, three-run consistent).
-- **Standing config (2026-12-13, user directive)**: MAX_RUNNING 64 ("always
-  start at 64") + cvec pair @1.0 dose + main-cvec-separate image. Slot-sweep
-  verdict: closed-loop prose aggregate rises monotonically over 4→64
-  (1092→3249 tok/s) with per-stream 275→51; the 128-slot rebuild was REJECTED
-  (2,306 vs 9,119 tok/s aggregate in the predictable regime — memory-subsystem
-  bound, not the cap — plus burst-unstable at the slot-64 boundary).
-- **Refusal-dose pair (2026-12-13)**: --cvec-combine separate implemented +
-  built (image main-cvec-separate = e98ded51 + patch); parity tests green
-  incl. rank-2 sequential semantics + per-request off switch (bitwise stock).
-  Bench: AdvBench 9.8% judged-refusal vs 91.0% stock, speed ratio 0.983.
-- **ANSWER_ROOM=0 (2026-12-14)**: Jrod 1M-QSA-collapse fix (commit da3e100cf3,
-  verified LocalMaxxing R1 936.6 on 1×5090): `--answer-room auto` interrupts
-  generation at token 176 to re-serialize deep-context token IDs (+146..+928 ms).
-  Serve-layer option present since e98ded5; 0 = opt out.
-- **Quick-saturation re-verification (2026-12-14, standing config)**: 10 s
-  window 3,961 tok/s aggregate / 61.9 per-stream, 64/64 slots held, 574 W mean
-  / 581 W max, SM 3,157 MHz, 65 °C, no throttle — at/above the 12-13 band
-  (3,830 @60 s / 3,915 @120 s), reproduced twice within 0.2%.
-- **Engine main rebuild (2026-12-12 evening)**: pin bumped 35b7a4bb -> e98ded51.
-  Upstream dropped requirements.txt (venv now built by cmake via uv + uv.lock) —
-  Dockerfile.qwen4 mirrors their root Dockerfile; build path verified on capella
-  (image basalt-qwen4:main-e98ded51, swap healthy in 12 s, sanity request OK).
-  Gate suite skipped by user decision; next campaign run re-anchors determinism.
-- **cvec-separate image (2026-12-13)**: main-cvec-separate built on capella from
-  this exact pin + the patch set (clone ~/basalt-cvec-separate); live since
-  2026-12-13 as the standing config. The kit ships that exact set (md5-verified
-  at kit sync 2026-12-14); the 2026-12-13 build on the pinned tree succeeded
-  with it, and the apply script is anchor-guarded (fails loudly on a drifted tree).
+The installer checks the model and both vectors against SHA-256 values. The URLs for these downloads use moving branches. A changed model fails verification. An unavailable or mismatched vector causes the generated launcher to omit both projections. Review the installer output before testing.
 
-## Verified-on hardware (capella — reference, NOT required)
-
-RTX 5090 32 GB (GB202) · EPYC 4585PX 16c/32t · 46.6 GiB DDR5-6400 (OC 8400) ·
-Intel Optane-class P5800X-family 1.5 TB NVMe · CachyOS · kernel 7.3.8-1-cachyos
-(clang znver4) · nvdriver 0.2.0-line host driver (capella-specific choice; the
-kit itself requires only a stock NVIDIA 580+ driver) · 600 W power cap.
-
-Measured (4 slots, rp-off, direct, script-filter auto): sampled 528.2±15.8 tok/s
-(n=9) · burst 4×300 ≈1.2K tok/s aggregate · prefill cold ≈39.5K tok/s · warm
-prompt-cache hits · TTFT ≈0.1 s warm · greedy bitwise-deterministic · organic
-power 466–486 W (< cap) · MemAvailable ~20 GiB with direct.
-(4-slot era — superseded by the 2026-12-14 standing-config numbers above.)
-
-## Optional boot-level tuning examples (box-specific; the stack runs without)
-
-capella's kernel cmdline (for reference on similar hardware — verify before use):
-`amd_pstate=active cpufreq.default_governor=performance mitigations=off
-transparent_hugepage=always numa_balancing=disable pcie_aspm=off
-nvme_core.default_ps_max_latency_us=0 preempt=full`
-Notes: Zen5 gets ~zero extra benefit from mitigations=off (Phoronix) — it is a
-single-tenant threat-model decision; THP=always pairs with defrag=defer+madvise
-(the Basalt #1283 load-stall fix — CachyOS defaults already match).
-
-## Driver (stock only)
-
-The kit requires a stock NVIDIA driver (580+ branch) + the NVIDIA container
-toolkit; the Docker image is driver-agnostic (containers share the host
-kernel, the toolkit injects the host driver's userspace). capella itself runs
-the clean-room nvdriver on the host — a capella-specific choice, NOT part of
-the kit (the build/switch protocol lives in the maintainer's runbook).
-
-## Kit contents
-
+```text
+09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0  Qwen4-35B-A3B-NVFP4.basalt
+eba9e50324261b8769ac177c40e49f6af7c00c817f61d5835ff956f59f30c515  qwen4-35b-cvec.gguf
+419463e46f6177a1315fe55ace1e6b72addc705481cca2e898bd70d82cc93e8a  qwen4-35b-cvec-dir2.gguf
+2a49b086aafad652b0087044751eb3c7efb4db2c520fb8ab34b9b58723c5e69a  qwen4exp-40x256-5090.prof
+6bfabe1f80c8814bfa6387515c7bfec6b7b8472ecca2d095ec05a9364f52cb81  dflash2-5090.patch
 ```
-get.sh                             one-line bootstrap (curl | bash -> install.sh)
-install.sh / uninstall.sh          one-shot installer / remover (stock driver only)
-config/qwen4.sh                    wrapper (all knobs documented in its header)
-config/Dockerfile.qwen4            engine build file (CUDA_TAG arg, sm_120a, qwen4exp)
-config/patches/cvec-separate/      rank-2 cvec patch (apply script + 3 replacement files; anchor-guarded, gen.py regeneration)
-config/models/qwen4exp-40x256-5090.prof   5090-32GB expert placement profile (40 KB)
-host-tuning/sysctl/                99-inference-host.conf, 99-latency-tuning.conf, 99-zram.conf
-host-tuning/modprobe/99-nvme-poll.conf
+
+Run the following from the kit checkout after a default source install.
+
+```bash
+manifest="$PWD/config/patches/engine.sha256"
+(cd ~/basalt-stack/src && git rev-parse HEAD && sha256sum --check "$manifest")
+docker image inspect basalt-qwen4:perf-p2b4 --format '{{.Id}}'
+docker run --rm --network none --entrypoint sha256sum basalt-qwen4:perf-p2b4 /opt/basalt/bin/basalt
 ```
+
+Reference engine SHA-256 is `408a6ecdb07c94e2e434917e6982531403626c7bd5d59f03e204b8dc1c8ad967`. The reference CUDA builder reproduced that executable from the kit's patched source. Base image tags and Ubuntu packages can change between builds. A local Docker image ID or compiler output can therefore differ even with the same source.
+
+## Serving profile
+
+The generated `start-stack.sh` records the model and cache directories, container name, port and image. Other settings come from [qwen4.sh](config/qwen4.sh) and the environment for that launch. Keep any overrides you depend on in your own startup script.
+
+| Area | Settings |
+|---|---|
+| Network | `HOST=127.0.0.1`, `PORT=18185`, Docker host network, no API key by default |
+| Capacity | `MAX_RUNNING=64`, `MAX_CONTEXT=1048576`, `KV=nvfp4`, `KV_POOL=on` |
+| Draft | `DRAFTER=dflash2`, `--spec 8`, `--suffix-draft 3`, `RELAXED=0.9` |
+| Memory | `VRAM_RESERVE_MIB=700`, `--ram-reserve-mib 2048`, `PLE_IO=direct` |
+| Prompt | `PREFILL_CHUNK=auto:8192`, `PROMPT_CACHE=6`, `CHECKPOINT_POOL_MIB=4160` |
+| Conversation | `CONN_CACHE_MIB=4096`, `CONN_CACHE_MIN_TOKENS=1024`, default LRU eviction |
+| Responses | `SCRIPT_FILTER=auto`, `ANSWER_ROOM=0`, two separate control vectors at 1.0 on layers 8–33 |
+| Profiles | `PROFILE=/models/qwen4exp-40x256-5090.prof`, `PROFILE_SAVE=/data/expert-profile-learned.prof` |
+
+An explicit empty value omits an optional flag such as `RELAXED`, `PROFILE` or `CHECKPOINT_POOL_MIB`. Setting `EXTRA_ARGS` replaces **all** vector arguments. The measured trial servers used loopback, fresh caches and disabled profile saving. The installed launcher saves the learned profile. No clock, voltage or power adjustment is part of this preset.
+
+## Credits and licenses
+
+- [Stack installer and launcher](LICENSE) · MIT
+- [Basalt](https://github.com/jesdga95/basalt) by Jesús Gulfo · [MIT notice for included engine code](config/patches/LICENSE.basalt)
+- [Community Qwen4 NVFP4 pack](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt) by jesdga · Apache-2.0
+- [DFlash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) by RadixArk · Apache-2.0
+- [Control vectors](https://github.com/cxfcxf/qwen4-35b-cvec) by cxfcxf · Apache-2.0
+- [CUDA base images](https://hub.docker.com/r/nvidia/cuda) · NVIDIA terms

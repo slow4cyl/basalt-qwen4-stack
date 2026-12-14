@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 235" width="1120" height="235" role="img" aria-labelledby="title desc">
+  <title id="title">Retry latency after 128 intervening requests</title>
+  <desc id="desc">The previous setup reread 65,485 prompt tokens and took 1,813 milliseconds. The tuned setup read five and took 49 milliseconds. Lower is better.</desc>
+  <defs>
+    <linearGradient id="base"><stop stop-color="#65728a"/><stop offset="1" stop-color="#a3adc0"/></linearGradient>
+    <pattern id="ticks" width="31" height="17" patternUnits="userSpaceOnUse"><path stroke="#647282" d="M1 11V17"/></pattern>
+  </defs>
+  <rect width="1120" height="235" rx="18" fill="#0e141c"/>
+  <g font-family="Arial, Liberation Sans, sans-serif">
+    <text x="38" y="43" font-size="20" font-weight="700" letter-spacing="2.8" fill="#b9c8d6">65K RETRY  /  WALL TIME</text>
+    <text x="1082" y="43" text-anchor="end" font-size="20" fill="#afbeca">Lower is better</text>
+    <rect x="208" y="53" width="682" height="16" fill="url(#ticks)"/>
+    <g font-size="27" fill="#f0f4fa">
+      <text x="38" y="112">Previous</text>
+      <text x="38" y="189" font-weight="700">Tuned</text>
+      <rect x="208" y="88" width="682" height="30" rx="5" fill="url(#base)"/>
+      <rect x="208" y="165" width="682" height="30" rx="5" fill="#263241"/>
+      <rect x="208" y="165" width="18.57" height="30" rx="4" fill="#b6f853"/>
+      <text x="249" y="189" fill="#d5ecb7" font-size="24">65,480 tokens reused</text>
+    </g>
+    <g text-anchor="end" font-size="36" font-weight="700">
+      <text x="1082" y="116" fill="#e7ecf6">1,813 ms</text>
+      <text x="1082" y="193" fill="#b6f853">49 ms</text>
+    </g>
+  </g>
+</svg>

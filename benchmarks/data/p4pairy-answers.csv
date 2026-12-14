@@ -1,0 +1,5 @@
+arm,changed8,changed32,changed64,changed_single,json_valid,json_fences_correct,json_other_failure,tool_valid,seeded_pattern_changes,expert_low,preemptions
+Q-p4pairy-1,0,0,0,0,98,30,0,128,0,10240,0
+Y-p4pairy-1,0,0,0,0,96,32,0,128,0,10240,0
+Y-p4pairy-2,0,0,0,0,94,34,0,128,0,10240,0
+Q-p4pairy-2,0,0,0,0,96,32,0,128,0,10240,0

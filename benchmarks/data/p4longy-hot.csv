@@ -1,0 +1,2 @@
+name,offsets,dose,identity,bad_solo,bad4,bad32,bad48,bad64,n64,tps64,tps32,sm_mhz,mem_mhz,watts,peak_c,offset_checks,image,rows_sha256
+p4longy-x404Yhot,x404,on,PASS,0,0,0,0,0,576,3755.25,3429.23,3135,16801,584.7,66.88,2,sha256:68bd98125921f78f5cbfc4214cb62293065e0ce0e4a95ea542843a05f96ab029,3372f66fbb293b08533dd078acf77d51b2147ca12f450d9a81698c548aee9bdc
