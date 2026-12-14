@@ -84,8 +84,8 @@ do not "fix" it back).
 
 RTX 5090 32 GB (GB202) · EPYC 4585PX 16c/32t · 46.6 GiB DDR5-6400 (OC 8400) ·
 Intel Optane-class P5800X-family 1.5 TB NVMe · CachyOS · kernel 7.3.8-1-cachyos
-(clang znver4) · nvdriver 0.2.0-line master build (optional; stock NVIDIA
-driver 580+ works too) · 600 W power cap.
+(clang znver4) · nvdriver 0.2.0-line host driver (capella-specific choice; the
+kit itself requires only a stock NVIDIA 580+ driver) · 600 W power cap.
 
 Measured (4 slots, rp-off, direct, script-filter auto): sampled 528.2±15.8 tok/s
 (n=9) · burst 4×300 ≈1.2K tok/s aggregate · prefill cold ≈39.5K tok/s · warm
@@ -103,26 +103,19 @@ Notes: Zen5 gets ~zero extra benefit from mitigations=off (Phoronix) — it is a
 single-tenant threat-model decision; THP=always pairs with defrag=defer+madvise
 (the Basalt #1283 load-stall fix — CachyOS defaults already match).
 
-## Driver pin (nvdriver path — optional, selected during setup)
+## Driver (stock only)
 
-| item | value |
-|---|---|
-| repo | github.com/nvdriver/nvdriver (MIT, QuixiAI/Eric Hartford) |
-| tested sha | `6a82d2f0` (master, 2026-12-12) — kit default pin; `--master` tracks |
-| toolchain | rustup-managed pinned toolchain (capella: rustup 1.29.3 / rustc 1.100.0) |
-| build | top-level `make`, then `make uvm-bridge` + `make modeset-bridge`; kbuild `LLVM=1` (clang required) |
-| checks | `python3 tools/check_kernel_module.py` (hard), `tools/check_modeset_symbol_conformance.py` (warn) |
-| modules | 6 .ko → `/lib/modules/$(uname -r)/updates/nvdriver/` + depmod; 5 autoload (peermem optional) |
-| firmware | nvdriver-firmware release archive `nvidia-linux-<arch>-<ver>-firmware.tar.zst` (+ `.sha256`), default **580.178.04** (capella field-verified combo; newest known 620.85.02) |
-| config | capella-verified modprobe.d/nvdriver.conf + modules-load.d content, minus machine-specific OC offsets (`gpc_clk_offset_mhz=247`, `mem_clk_offset_mhz=6000` are capella-only) |
-| Secure Boot | enabled → script refuses (exit 3); sign + enroll per upstream docs/INSTALL.md |
-| caveat | NO DKMS — kernel update requires re-running the installer BEFORE rebooting |
+The kit requires a stock NVIDIA driver (580+ branch) + the NVIDIA container
+toolkit; the Docker image is driver-agnostic (containers share the host
+kernel, the toolkit injects the host driver's userspace). capella itself runs
+the clean-room nvdriver on the host — a capella-specific choice, NOT part of
+the kit (the build/switch protocol lives in the maintainer's runbook).
 
 ## Kit contents
 
 ```
-install.sh / uninstall.sh          one-shot installer / remover (interactive driver choice)
-scripts/install-nvdriver.sh        optional host nvdriver build+install (exit 0 active / 2 reboot / 3 SB block)
+get.sh                             one-line bootstrap (curl | bash -> install.sh)
+install.sh / uninstall.sh          one-shot installer / remover (stock driver only)
 config/qwen4.sh                    wrapper (all knobs documented in its header)
 config/Dockerfile.qwen4            engine build file (CUDA_TAG arg, sm_120a, qwen4exp)
 config/patches/cvec-separate/      rank-2 cvec patch (apply script + 3 replacement files; anchor-guarded, gen.py regeneration)
