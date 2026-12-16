@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Qwen4-35B-A3B • RTX 5090 • Basalt e98ded51 + separate vectors + DFlash2
+# Qwen4-35B-A3B • RTX 5090 • Basalt P24 + separate vectors + DFlash2
 # For kit installs use start-stack.sh {start|status|logs|restart|stop}.
 # See README.md and VERSIONS.md for tuning, empty overrides and access control.
 # Keep the model and cache paths inside the install directory by default.
 set -euo pipefail
 
-IMAGE="${IMAGE:-basalt-qwen4:perf-p2b4}"
-CONTAINER="${CONTAINER:-basalt-qwen4}"
-MODEL_DIR="${MODEL_DIR:-$HOME/basalt-stack/models}"
+IMAGE="${IMAGE:-basalt-qwen4:p24-0.8.0}"
+CONTAINER="${CONTAINER:-basalt-qwen4-p24}"
+MODEL_DIR="${MODEL_DIR:-$HOME/basalt-stack-p24/models}"
 PACK="${PACK:-$MODEL_DIR/Qwen4-35B-A3B-NVFP4.basalt}"
-CACHE_DIR="${CACHE_DIR:-$HOME/basalt-stack/cache}"
+CACHE_DIR="${CACHE_DIR:-$HOME/basalt-stack-p24/cache}"
 HOST="${HOST:-127.0.0.1}"
 PORT="${PORT:-18185}"
 MAX_CONTEXT="${MAX_CONTEXT:-1048576}"

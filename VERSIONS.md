@@ -2,21 +2,34 @@
 
 [README](README.md) · [Performance and methods](benchmarks/README.md) · [Launcher](config/qwen4.sh)
 
-The 14 December 2026 preset uses the four-row DFlash2 engine with the 4,160 MiB checkpoint pool. The API still identifies itself as Basalt `v0.7.3` across several revisions. Check the source revision, patches and binary when comparing machines.
+## P24 · Basalt v0.8.0
 
-## What gets built
+Run `./install.sh`. [The installer](install.sh) builds `basalt-qwen4:p24-0.8.0` from the following source. It uses container `basalt-qwen4-p24`, directory `~/basalt-stack-p24` and the shared model, CUDA and runtime settings documented below.
+
+| Source | Exact Git commit |
+|---|---|
+| [Basalt v0.8.0](https://github.com/jesdga95/basalt/tree/bb70ebecd4fa0a0413aceaa42922f36b3fe810b7) | `bb70ebecd4fa0a0413aceaa42922f36b3fe810b7` |
+| [Ported customizations](config/patches/p24/production.patch) | `3193bac4b274c02b794860dfda432c7d6c214731` |
+| [P24](config/patches/p24/p24.patch) | `000857369845573143400fa1e2a20fd303ffe68b` |
+
+The last two commits are reconstructed locally by [prepare-p24.py](scripts/prepare-p24.py). It verifies both patch digests, both source trees and both Git commits. The final tree is `9ba2f37c5d05ece4d045d86b21754656a9d163f1`. Metrics may display the ten-character ID `0008573698` as the integer `8573698`.
+
+```bash
+git -C ~/basalt-stack-p24/src rev-parse HEAD 'HEAD^{tree}'
+python3 -B scripts/prepare-p24.py ~/basalt-stack-p24/src
+```
+
+The measured P24 binary had SHA-256 `bb2fdb0d3ce6bf73bb72dfc70c15c15afd8e08ce274d04121bae05eaea577772`. [Build details](docs/P24.md)
+
+## Build components
 
 | Component | Reference |
 |---|---|
-| Basalt | [`e98ded51ac173551e9512fbaabc67fb7473f9b80`](https://github.com/jesdga95/basalt/tree/e98ded51ac173551e9512fbaabc67fb7473f9b80) |
-| Local changes | [Separate control vectors](config/patches/cvec-separate/) and [DFlash2 scheduling](config/patches/dflash2-5090.patch) |
 | CUDA | `nvidia/cuda:13.4.3-devel-ubuntu24.04` and `nvidia/cuda:13.4.3-runtime-ubuntu24.04` |
 | [Docker build](config/Dockerfile.qwen4) | Release, `BASALT_MODELS=qwen4exp`, `CMAKE_CUDA_ARCHITECTURES=120` |
-| Image tag | `basalt-qwen4:perf-p2b4` |
+| Image tag | `basalt-qwen4:p24-0.8.0` |
 | Pack | [Qwen4-35B-A3B-NVFP4.basalt](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt), 34,384,266,513 bytes with bundled DFlash2 and MTP heads |
 | Placement | [5090 expert profile](config/models/qwen4exp-40x256-5090.prof), adaptive swapping enabled |
-
-The installer checks out the exact revision, applies the vector changes, regenerates the flags, and patches DFlash2. It checks the [13 changed files](config/patches/engine.sha256) against the tested tree before invoking Docker. Reruns check already patched sources. A prebuilt archive bypasses compilation and source checks. Supply an archive you trust.
 
 ## Checksums
 
@@ -27,19 +40,9 @@ The installer checks the model and both vectors against SHA-256 values. The URLs
 eba9e50324261b8769ac177c40e49f6af7c00c817f61d5835ff956f59f30c515  qwen4-35b-cvec.gguf
 419463e46f6177a1315fe55ace1e6b72addc705481cca2e898bd70d82cc93e8a  qwen4-35b-cvec-dir2.gguf
 2a49b086aafad652b0087044751eb3c7efb4db2c520fb8ab34b9b58723c5e69a  qwen4exp-40x256-5090.prof
-6bfabe1f80c8814bfa6387515c7bfec6b7b8472ecca2d095ec05a9364f52cb81  dflash2-5090.patch
+6573983c7dbf66ac0fcbcc0c883e22246683a19d82b9b589d2d6e30193fd6399  config/patches/p24/production.patch
+1c10e4afaceb6eee9d57b75d76f718a949e8673b1e7398f1b7ad1f708ef27673  config/patches/p24/p24.patch
 ```
-
-Run the following from the kit checkout after a default source install.
-
-```bash
-manifest="$PWD/config/patches/engine.sha256"
-(cd ~/basalt-stack/src && git rev-parse HEAD && sha256sum --check "$manifest")
-docker image inspect basalt-qwen4:perf-p2b4 --format '{{.Id}}'
-docker run --rm --network none --entrypoint sha256sum basalt-qwen4:perf-p2b4 /opt/basalt/bin/basalt
-```
-
-Reference engine SHA-256 is `408a6ecdb07c94e2e434917e6982531403626c7bd5d59f03e204b8dc1c8ad967`. The reference CUDA builder reproduced that executable from the kit's patched source. Base image tags and Ubuntu packages can change between builds. A local Docker image ID or compiler output can therefore differ even with the same source.
 
 ## Serving profile
 

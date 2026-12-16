@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 427" role="img" aria-labelledby="t d">
+<title id="t">How long until the first words appear?</title><desc id="d">P95 first text for coding fell from 2297 to 916 ms, prose from 2430 to 582 ms and mixed from 2324 to 882 ms.</desc>
+<rect x="0" y="0" width="1000" height="427" rx="20" fill="#0e141e"/>
+<g font-family="DejaVu Sans,Arial,sans-serif">
+<rect x="40" y="35" width="7" height="27" rx="2" fill="#b4ff53"/>
+<text x="62" y="58" fill="#f4f7fd" font-size="28" font-weight="700" text-anchor="start">How long until the first words appear?</text>
+<text x="40" y="99" fill="#b4c5d7" font-size="22" font-weight="500" text-anchor="start">Basalt 0.8.0    /    64 clients    /    P95 time to first visible text</text>
+<text x="40" y="160" fill="#f4f7fd" font-size="24" font-weight="700" text-anchor="start">Code</text>
+<rect x="166" y="130" width="560" height="17" rx="4" fill="#90a4bd"/>
+<text x="738" y="146" fill="#90a4bd" font-size="20" font-weight="700" text-anchor="start">2,297 ms</text>
+<rect x="166" y="157" width="224" height="17" rx="4" fill="#b4ff53"/>
+<text x="402" y="173" fill="#b4ff53" font-size="20" font-weight="700" text-anchor="start">916 ms</text>
+<text x="40" y="242" fill="#f4f7fd" font-size="24" font-weight="700" text-anchor="start">Prose</text>
+<rect x="166" y="212" width="593" height="17" rx="4" fill="#90a4bd"/>
+<text x="771" y="228" fill="#90a4bd" font-size="20" font-weight="700" text-anchor="start">2,430 ms</text>
+<rect x="166" y="239" width="142" height="17" rx="4" fill="#b4ff53"/>
+<text x="320" y="255" fill="#b4ff53" font-size="20" font-weight="700" text-anchor="start">582 ms</text>
+<text x="40" y="324" fill="#f4f7fd" font-size="24" font-weight="700" text-anchor="start">Mixed</text>
+<rect x="166" y="294" width="567" height="17" rx="4" fill="#90a4bd"/>
+<text x="745" y="310" fill="#90a4bd" font-size="20" font-weight="700" text-anchor="start">2,324 ms</text>
+<rect x="166" y="321" width="215" height="17" rx="4" fill="#b4ff53"/>
+<text x="393" y="337" fill="#b4ff53" font-size="20" font-weight="700" text-anchor="start">882 ms</text>
+<rect x="40" y="378" width="17" height="17" rx="4" fill="#90a4bd"/>
+<text x="68" y="394" fill="#b4c5d7" font-size="21" font-weight="500" text-anchor="start">Port without P24</text>
+<rect x="332" y="378" width="17" height="17" rx="4" fill="#b4ff53"/>
+<text x="360" y="394" fill="#b4ff53" font-size="21" font-weight="500" text-anchor="start">With P24</text>
+<text x="954" y="394" fill="#b4c5d7" font-size="20" font-weight="500" text-anchor="end">Shorter is faster</text>
+</g></svg>

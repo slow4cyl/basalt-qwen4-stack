@@ -1,0 +1,9 @@
+image,label,comparisons,matches,changed,different_each_time,all_equal,two_distinct,repeat_big,first_difference_median_chars,under64chars
+Y,middle16,32,16,16,5,8,3,11,365.0,0
+P24,middle16,32,16,16,1,8,7,15,365.0,0
+Y,middle48,96,34,62,28,15,5,16,233.5,7
+P24,middle48,96,35,61,28,15,5,15,234,10
+Y080,middle16,32,15,17,2,7,7,13,485,2
+P24080,middle16,32,16,16,0,8,8,16,334.5,2
+Y080,middle48,96,5,91,42,0,6,1,188,17
+P24080,middle48,96,4,92,42,0,6,2,200.0,16
