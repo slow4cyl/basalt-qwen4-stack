@@ -1,0 +1,635 @@
+diff --git a/data/flags.toml b/data/flags.toml
+index 1354e440153baf9130b61d938c5000d2a37e1e80..8a49e0777d587ad600af7d5e85d27354c7ce2430 100644
+--- a/data/flags.toml
++++ b/data/flags.toml
+@@ -272,6 +272,9 @@ cvec-mode.doc = {type = "`add`, `project`", default = "`add`", text = "Flash-Nex
+ cvec-dir.flag = {value = "per-layer|single:L", type = "custom", default = "per-layer", models = ["qwen4exp"]}
+ cvec-dir.help = "each layer's own direction (default) or layer L's everywhere (project)"
+ cvec-dir.doc = {type = "`per-layer`, `single:L`", default = "`per-layer`", text = "Flash-Next only. Each layer's own direction, or layer L's everywhere."}
++cvec-combine.flag = {value = "blend|separate", type = "choice", choices = ["blend", "separate"], default = "blend", error = "--cvec-combine: blend or separate, got '{value}'", models = ["qwen4exp"]}
++cvec-combine.help = "how several vectors combine per layer: summed into one direction (default, llama.cpp), or each its own pass, in order"
++cvec-combine.doc = {type = "`blend`, `separate`", default = "`blend`", text = "Flash-Next only. `blend`: the files' directions are summed into one direction per layer (llama.cpp's semantics). `separate`: up to two files, each applied as its own projection (or addition), in order - the rank-2 form Qwen4's refusal vectors need (SC117's abliteration edits two directions per layer)."}
+ prefill.flag = {value = "CHUNK", type = "custom", default = "auto", models = ["qwen4exp"]}
+ prefill.help = "batched prompt processing in chunks of CHUNK tokens (default auto); auto = the fewest\nequal chunks of at most 16384 tokens (32768 for packs whose expert blobs\nexceed 1.5 MiB, such as NVFP4), within\nwhat the expert cache can lend (with --resident-experts the lent slots the\nRAM copy backs, else 8192); auto:N (8192, 16384, 32768 or 65536; another N is\nrounded down to one of them, at least 8192) sets the ceiling"
+ prefill.doc = {type = "`auto`, `auto:N` (N = 8192, 16384, 32768 or 65536; another N rounds down to one of them, at least 8192), or tokens", default = "`auto`", text = "Flash-Next only. Prompt chunk size."}
+diff --git a/docs/configuration/basalt_config.schema.json b/docs/configuration/basalt_config.schema.json
+index 5c16fbb6021163d972673efa7b2f38218dcb021b..97e285d2e9f10b46a86bffbc8075fbde901b4606 100644
+--- a/docs/configuration/basalt_config.schema.json
++++ b/docs/configuration/basalt_config.schema.json
+@@ -179,6 +179,7 @@
+     "control-vector-layer-range": {"type": "array", "items": {"type": ["string", "number"]}, "minItems": 2, "maxItems": 2, "description": "Flash-Next only. Layers it applies to, inclusive."},
+     "cvec-mode": {"enum": ["project", "add"], "description": "Flash-Next only. `add`: h += s v. `project`: h -= s (h.v) v."},
+     "cvec-dir": {"type": ["string", "number"], "description": "Flash-Next only. Each layer's own direction, or layer L's everywhere."},
++    "cvec-combine": {"enum": ["blend", "separate"], "description": "Flash-Next only. `blend`: the files' directions are summed into one direction per layer (llama.cpp's semantics). `separate`: up to two files, each applied as its own projection (or addition), in order - the rank-2 form Qwen4's refusal vectors need (SC117's abliteration edits two directions per layer)."},
+     "prefill": {"type": ["string", "number"], "description": "Flash-Next only. Prompt chunk size."},
+     "no-pool": {"type": "boolean", "description": "Skip the CPU expert pool: the GPU-only floor."},
+     "dump-mixed": {"type": ["string", "number"], "description": "Write residual or head inputs as f32, for bisecting."},
+diff --git a/docs/configuration/index.md b/docs/configuration/index.md
+index 547b5652e0b7b190e609c2fcb5bcd2882a571952..40d422a5b637168e47dbfbd151376f9c86c39cdc 100644
+--- a/docs/configuration/index.md
++++ b/docs/configuration/index.md
+@@ -278,3 +278,4 @@ A split or a peer's prompt stage keeps it on every card: each stage applies the
+ | `control-vector-layer-range` | engine | `A B` | 1 to last layer | Flash-Next only. Layers it applies to, inclusive. |
+ | `cvec-mode` | engine | `add`, `project` | `add` | Flash-Next only. `add`: h += s v. `project`: h -= s (h.v) v. |
+ | `cvec-dir` | engine | `per-layer`, `single:L` | `per-layer` | Flash-Next only. Each layer's own direction, or layer L's everywhere. |
++| `cvec-combine` | engine | `blend`, `separate` | `blend` | Flash-Next only. `blend`: the files' directions are summed into one direction per layer (llama.cpp's semantics). `separate`: up to two files, each applied as its own projection (or addition), in order - the rank-2 form Qwen4's refusal vectors need (SC117's abliteration edits two directions per layer). |
+diff --git a/include/basalt/model/flag_table.inc b/include/basalt/model/flag_table.inc
+index d473096d37b0dbdfa9973c13e2e25cad50ed4800..c7c4c073433d4ef6f708c6e7fff1a9e0543be064 100644
+--- a/include/basalt/model/flag_table.inc
++++ b/include/basalt/model/flag_table.inc
+@@ -1,5 +1,5 @@
+ // Written by tools/flags/gen.py from data/flags.toml: edit the table and run it again.
+-// table sha256 2fa0636827cfad22b054f681188853ff34db4325f49360eff348bec3b1bd6274
++// table sha256 708f664222510084ca916b3ea7800fb79bc8cea06c81d7ff14c147fb0e6dbde4
+ // models sha256 27409313a9addd8fc6878fe9d43672ffdec8bb84d9696dfe6da0c7adc59bfab1
+ //
+ // BASALT_FLAG(id, name, kind, common, eq, models, min_models, min, choices, error, area)
+@@ -26,6 +26,7 @@ BASALT_FLAG(conversation_cache_min_free_mib, "--conversation-cache-min-free-mib"
+ BASALT_FLAG(conversation_cache_min_tokens, "--conversation-cache-min-tokens", CountI32, true, false, 0x0, 0x0, 0, "", "", "basalt")
+ BASALT_FLAG(conversation_cache_prefault_mib, "--conversation-cache-prefault-mib", CountMib, true, false, 0x0, 0x0, 0, "", "", "basalt")
+ BASALT_FLAG(conversation_cache_slots, "--conversation-cache-slots", CountI32, true, false, 0x0, 0x0, 0, "", "", "basalt")
++BASALT_FLAG(cvec_combine, "--cvec-combine", Choice, false, false, 0x1, 0x0, 0, "blend|separate", "--cvec-combine: blend or separate, got '{value}'", "basalt")
+ BASALT_FLAG(cvec_dir, "--cvec-dir", Custom, false, false, 0x1, 0x0, 0, "", "", "basalt")
+ BASALT_FLAG(cvec_mode, "--cvec-mode", Choice, false, false, 0x1, 0x0, 0, "project|add", "--cvec-mode: add or project, got '{value}'", "basalt")
+ BASALT_FLAG(decode_timing, "--decode-timing", Switch, false, false, 0x1, 0x0, 0, "", "", "basalt")
+diff --git a/include/basalt/models/qwen4exp/kernels/cvec.hpp b/include/basalt/models/qwen4exp/kernels/cvec.hpp
+index 0f4b0cd16e944a7682866f015ec0a9ebd31f7d01..b4f5189e094c203d4ae60b29c13fe980833ff646 100644
+--- a/include/basalt/models/qwen4exp/kernels/cvec.hpp
++++ b/include/basalt/models/qwen4exp/kernels/cvec.hpp
+@@ -8,12 +8,15 @@
+ //   project:  h <- h - s_l (h . v_l) v_l        v_l = d / |d|, s_l = |d|, d = the scaled direction
+ //   add:      h <- h + d                        llama.cpp's stock additive control vector
+ //
+-// for l in [first, last].  `d` is the GGUF's `direction.<src>` times the file's scale (summed over files), with
+-// src = l (per-layer) or one fixed layer (single:L, project mode only), exactly as llama.cpp's loader places it;
+-// layer 0 has no direction.  Off unless a vector is loaded (--control-vector-scaled); a loaded one is switched
+-// per request through a device flag, so the captured graphs are the same either way.  With the flag off the
+-// result is bit-identical to the engine without a vector: the kernel then only applies the pending residual
+-// write, with the fused read's own arithmetic.
++// for l in [first, last].  `d` is the GGUF's `direction.<src>` times the file's scale, with src = l (per-layer) or
++// one fixed layer (single:L, project mode only), exactly as llama.cpp's loader places it; layer 0 has no direction.
++// With --cvec-combine blend (the default) several files' directions are SUMMED into one d per layer, llama.cpp's
++// semantics; with `separate`, up to two files keep their own directions and each is applied as its own pass, in
++// order (project: the second pass sees the first's result) - the rank-2 form two Qwen4 refusal vectors need.
++// Off unless a vector is loaded (--control-vector-scaled); a loaded one is switched per request through a device
++// flag, so the captured graphs are the same either way.  With the flag off the result is bit-identical to the
++// engine without a vector: the kernel then only applies the pending residual write, with the fused read's own
++// arithmetic.
+ #pragma once
+ 
+ #include <cstdint>
+@@ -25,27 +28,31 @@ namespace basalt::kernels {
+ struct Cvec {
+     const float* dir = nullptr;   ///< device, n_layers * n_embd: project = the unit v_l, add = d_l; zero rows elsewhere
+     const float* s = nullptr;     ///< device, n_layers: project = s_l, add = 1; 0 = the layer is not steered
++    const float* dir2 = nullptr;  ///< device, as dir: the SECOND vector's directions (--cvec-combine separate); null = one vector
++    const float* s2 = nullptr;    ///< device, as s: the second vector's scales; 0 = that layer takes no second direction
+     const int* on = nullptr;      ///< device int: 0 = this request runs the stock model
+     int mode = 0;                 ///< 0 = project, 1 = add
+     int first = 0, last = -1;     ///< the steered layers, inclusive
+     int64_t n_embd = 0, hc = 0;
+     bool loaded() const { return dir != nullptr; }
+-    /// Layer l's FFN write is followed by the vector (with a real direction there).  Decided at load time, never
+-    /// per request: it changes where the residual write happens, so the graphs depend on it.
++    /// Layer l's FFN write is followed by the vector (with a real direction there, from either table).  Decided at
++    /// load time, never per request: it changes where the residual write happens, so the graphs depend on it.
+     bool covers(int64_t l) const { return loaded() && l >= first && l <= last && l < (int64_t) steered.size() && steered[(size_t) l]; }
+-    std::vector<bool> steered;    ///< host copy of s_l != 0
++    std::vector<bool> steered;    ///< host copy of s_l != 0 (or s2_l != 0)
+ };
+ 
+ /// The loaded vector (empty until `cvec_upload`).
+ const Cvec& cvec();
+ 
+-/// Upload a vector built by the loader: `dir` is n_layers * n_embd, `s` n_layers (see `Cvec`).  Starts ON.
++/// Upload a vector built by the loader: `dir` is n_layers * n_embd, `s` n_layers (see `Cvec`).  `dir2`/`s2` (both
++/// empty = one vector) are the second vector's tables under --cvec-combine separate.  Starts ON.
+ bool cvec_upload(const std::vector<float>& dir, const std::vector<float>& s, int mode, int first, int last,
+-                 int64_t n_embd, int64_t hc, std::string& err);
++                 int64_t n_embd, int64_t hc, std::string& err,
++                 const std::vector<float>& dir2 = {}, const std::vector<float>& s2 = {});
+ 
+ /// A split: put the loaded vector's tables on the CURRENT device too (cvec_apply uses the tables of the device it
+-/// runs on, and every stage of a layer split or a prompt split applies the vector on its own card).  No-op without a
+-/// vector or when this device has them already.
++/// runs on, and every stage of a layer split or a prompt split applies the vector on its own card).  No-op without
++/// a vector or when this device has them already.
+ bool cvec_replicate(std::string& err);
+ 
+ /// The per-request switch, on every device that holds the vector.  Synchronizes them when it changes, so call it
+diff --git a/include/basalt/models/qwen4exp/options.hpp b/include/basalt/models/qwen4exp/options.hpp
+index 480145f6bc5d367184ffdf78fd705d9d895f4573..8308ca298e612f627236898fc1be14c00206efe8 100644
+--- a/include/basalt/models/qwen4exp/options.hpp
++++ b/include/basalt/models/qwen4exp/options.hpp
+@@ -140,6 +140,7 @@ struct Options : CommonOptions {
+     int cvec_first = -1, cvec_last = -1;   ///< llama.cpp's defaults: 1 .. the last layer
+     int cvec_mode = 1;                     ///< 0 = project, 1 = add (llama.cpp's default)
+     int cvec_single = -1;                  ///< --cvec-dir single:L (project mode): layer L's direction everywhere
++    int cvec_combine = 0;                  ///< 0 = blend: the files' directions are summed into one per layer (llama.cpp); 1 = separate: each of up to two files is its own pass, in order
+     /// --serve: also keep a checkpoint every N freshly read prompt tokens (0 = only at the last turn boundary)
+     int64_t prompt_cache_every = model::flag_default::prompt_cache_every;
+ };
+diff --git a/src/models/qwen4exp/cli/control_vectors.cpp b/src/models/qwen4exp/cli/control_vectors.cpp
+index c3dfdc8afc005fbf8bbf6094abd271156e6b38d2..e43d33ac5e8e7081b97412af8aa564e1d33ea314 100644
+--- a/src/models/qwen4exp/cli/control_vectors.cpp
++++ b/src/models/qwen4exp/cli/control_vectors.cpp
+@@ -10,6 +10,7 @@
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdlib>
++#include <string>
+ #include <vector>
+ 
+ namespace basalt::models::qwen4exp::cli {
+@@ -17,11 +18,20 @@ namespace basalt::models::qwen4exp::cli {
+ // --control-vector-scaled: llama.cpp's `common_control_vector_load` (every file's `direction.<l>` times its scale,
+ // summed; layer 0 has none) and `llama_adapter_cvec::apply` with the projection-mode patch (project: the unit
+ // direction and its norm as the scale), into the tables `cvec_upload` takes.  `summary` is what INFO reports.
++// --cvec-combine separate instead keeps up to two files' directions apart: each becomes its own table, and the
++// kernel applies them as two passes per layer, in order - the rank-2 form Qwen4's refusal vectors need (SC117's
++// abliteration edits two directions per layer; summed, they would blend into one).
+ bool load_control_vectors(const Options& o, const basalt::core::ModelGeometry& g, std::string& summary, std::string& err) {
+     const int64_t L = g.n_layers, N = g.n_embd;
+-    std::vector<float> data((size_t) (L * N), 0.0f);
+-    std::vector<bool> have((size_t) L, false);
++    const bool separate = o.cvec_combine != 0;
++    std::vector<float> data((size_t) (L * N), 0.0f), data2((size_t) (L * N), 0.0f);
++    std::vector<bool> have((size_t) L, false), have2((size_t) L, false);
++    int file_at = 0;
+     for (const auto& [path, scale] : o.cvec_files) {
++        if (separate && file_at > 1) {
++            err = "--cvec-combine separate takes at most two vector files, got " + std::to_string(o.cvec_files.size());
++            return false;
++        }
+         try {
+             basalt::GgufFile f(path);
+             const basalt::MetaValue* arch = f.get("general.architecture");
+@@ -42,8 +52,10 @@ bool load_control_vectors(const Options& o, const basalt::core::ModelGeometry& g
+                     return false;
+                 }
+                 const float* src = reinterpret_cast<const float*>(f.tensor_data(t));
+-                for (int64_t j = 0; j < N; ++j) data[(size_t) (l * N + j)] += scale * src[j];
+-                have[(size_t) l] = true;
++                std::vector<float>& dst = (separate && file_at == 1) ? data2 : data;
++                std::vector<bool>& hv = (separate && file_at == 1) ? have2 : have;
++                for (int64_t j = 0; j < N; ++j) dst[(size_t) (l * N + j)] += scale * src[j];
++                hv[(size_t) l] = true;
+                 ++found;
+             }
+             if (found == 0) { err = path + ": no direction.<layer> tensors"; return false; }
+@@ -51,6 +63,7 @@ bool load_control_vectors(const Options& o, const basalt::core::ModelGeometry& g
+             err = e.what();
+             return false;
+         }
++        ++file_at;
+     }
+     const int first = o.cvec_first <= 0 ? 1 : o.cvec_first;
+     const int last = (o.cvec_last <= 0 || o.cvec_last >= L) ? (int) L - 1 : o.cvec_last;
+@@ -60,31 +73,56 @@ bool load_control_vectors(const Options& o, const basalt::core::ModelGeometry& g
+         return false;
+     }
+     std::vector<float> dir((size_t) (L * N), 0.0f), s((size_t) L, 0.0f);
+-    int steered = 0;
++    std::vector<float> dir2((size_t) (L * N), 0.0f), s2((size_t) L, 0.0f);
++    int steered = 0, steered2 = 0;
+     for (int64_t l = first; l <= last; ++l) {
+         const int64_t src = single >= 0 ? single : l;
+-        if (!have[(size_t) src]) continue;
+-        const float* d = data.data() + (size_t) (src * N);
+-        if (o.cvec_mode == 0) {
+-            double nrm = 0.0;
+-            for (int64_t j = 0; j < N; ++j) nrm += (double) d[j] * d[j];
+-            nrm = std::sqrt(nrm);
+-            if (nrm <= 0.0) continue;
+-            s[(size_t) l] = (float) nrm;
+-            for (int64_t j = 0; j < N; ++j) dir[(size_t) (l * N + j)] = (float) (d[j] / nrm);
+-        } else {
+-            s[(size_t) l] = 1.0f;
+-            std::copy(d, d + N, dir.begin() + (size_t) (l * N));
++        if (have[(size_t) src]) {
++            const float* d = data.data() + (size_t) (src * N);
++            if (o.cvec_mode == 0) {
++                double nrm = 0.0;
++                for (int64_t j = 0; j < N; ++j) nrm += (double) d[j] * d[j];
++                nrm = std::sqrt(nrm);
++                if (nrm > 0.0) {
++                    s[(size_t) l] = (float) nrm;
++                    for (int64_t j = 0; j < N; ++j) dir[(size_t) (l * N + j)] = (float) (d[j] / nrm);
++                }
++            } else {
++                s[(size_t) l] = 1.0f;
++                std::copy(d, d + N, dir.begin() + (size_t) (l * N));
++            }
+         }
+-        ++steered;
++        if (separate && have2[(size_t) src]) {
++            const float* d = data2.data() + (size_t) (src * N);
++            if (o.cvec_mode == 0) {
++                double nrm = 0.0;
++                for (int64_t j = 0; j < N; ++j) nrm += (double) d[j] * d[j];
++                nrm = std::sqrt(nrm);
++                if (nrm > 0.0) {
++                    s2[(size_t) l] = (float) nrm;
++                    for (int64_t j = 0; j < N; ++j) dir2[(size_t) (l * N + j)] = (float) (d[j] / nrm);
++                }
++            } else {
++                s2[(size_t) l] = 1.0f;
++                std::copy(d, d + N, dir2.begin() + (size_t) (l * N));
++            }
++        }
++        if (s[(size_t) l] != 0.0f || s2[(size_t) l] != 0.0f) ++steered;
++        if (s2[(size_t) l] != 0.0f) ++steered2;
+     }
+     if (steered == 0) { err = "the control vector has no direction in layers " + std::to_string(first) + ".." + std::to_string(last); return false; }
+-    if (!basalt::kernels::cvec_upload(dir, s, o.cvec_mode, first, last, N, g.hc, err)) return false;
++    if (!basalt::kernels::cvec_upload(dir, s, o.cvec_mode, first, last, N, g.hc, err,
++                                      separate ? dir2 : std::vector<float>(), separate ? s2 : std::vector<float>()))
++        return false;
+     summary = std::string(o.cvec_mode == 0 ? "project" : "add") + ":" + std::to_string(first) + "-" + std::to_string(last) +
+-              (single >= 0 ? ":single" + std::to_string(single) : "");
++              (single >= 0 ? ":single" + std::to_string(single) : "") + (separate ? ":separate" : "");
+     // the line llama.cpp's patched build prints, so a log shows the same thing
+-    basalt::log::info("basalt generate", "control vector mode = %s, dir = %s, layers %d..%d (%d steered)",
+-                 o.cvec_mode == 0 ? "project" : "add", single >= 0 ? "single" : "per-layer", first, last, steered);
++    const std::string combine_note = separate
++        ? (std::string(", combine = separate") + (steered2 > 0 ? " (" + std::to_string(steered2) + " second directions)" : ""))
++        : std::string();
++    basalt::log::info("basalt generate", "control vector mode = %s, dir = %s, layers %d..%d (%d steered)%s",
++                 o.cvec_mode == 0 ? "project" : "add", single >= 0 ? "single" : "per-layer", first, last, steered,
++                 combine_note.c_str());
+     return true;
+ }
+ 
+diff --git a/src/models/qwen4exp/decode/dflash2.cpp b/src/models/qwen4exp/decode/dflash2.cpp
+index 823270d8eb4ae75f73f5dcf01ec8df2a1d750ded..026f33932c0e824580bed2ac35921d8a3efbf2cf 100644
+--- a/src/models/qwen4exp/decode/dflash2.cpp
++++ b/src/models/qwen4exp/decode/dflash2.cpp
+@@ -497,6 +497,7 @@ bool Dflash2Drafter::draft(int sess, int32_t anchor, int64_t pos, cudaStream_t s
+ int Dflash2Drafter::batch_block(int count) const {
+     const int rows = basalt::kernels::kVerifyMaxT / std::max(1, count);
+     const int per = rows >= 2 && basalt::kernels::kVerifyMaxT % std::max(1, count) != 0 ? rows + 1 : rows;
++    if (count >= 48) return std::min(c_.block, 4);
+     return std::max(2, std::min(c_.block, 1 + per));
+ }
+ 
+@@ -758,7 +759,7 @@ bool Dflash2Drafter::draft_pass(const int* sess, const int32_t* anchor, const in
+         kernels::CandidateDraw* hd = h_draws_ + out0;
+         for (int i = 0; i < count; ++i) {
+             hd[i] = draws[i];
+-            bind_draw_bank(hd[i], sess, i, D1, c_.top_k, q_ids_, q_p_);
++            bind_draw_bank(hd[i], sess, i, drafts(), c_.top_k, q_ids_, q_p_);
+         }
+         if (!draft_ok(cudaMemcpyAsync(d_draws_ + out0, hd, (size_t) count * sizeof(*hd), cudaMemcpyHostToDevice, s), err)) return false;
+         d_draws = d_draws_ + out0;
+diff --git a/src/models/qwen4exp/flags.cpp b/src/models/qwen4exp/flags.cpp
+index e711f68d6775f5a142ec34814d02e29f04582907..e2441a36784cd7b52d6275a5b354d31ca96826d1 100644
+--- a/src/models/qwen4exp/flags.cpp
++++ b/src/models/qwen4exp/flags.cpp
+@@ -118,6 +118,7 @@ bool apply_flag(const model::FlagRow& row, const model::FlagValue& value, model:
+         else { basalt::log::error("basalt", "--cvec-dir: per-layer or single:L, got '%s'", d.c_str()); { code = 2; return true; } }
+         break;
+     }
++    case Flag::cvec_combine: o.cvec_combine = text == "separate" ? 1 : 0; break;
+     case Flag::adapt_swaps: o.adapt_swaps = (int) value.number; o.adapt_swaps_given = true; break;
+     case Flag::peer_exclusive: o.peer_exclusive = true; o.peer_exclusive_given = true; break;
+     case Flag::peer_adapt_swaps: o.peer_adapt_swaps = (int) value.number; break;
+diff --git a/src/models/qwen4exp/kernels/cvec.cu b/src/models/qwen4exp/kernels/cvec.cu
+index 7cfab9dbb327848521a7cda359e7ef7efd3d1f69..38b77fc062df54e1ad162fd112c7eb01df464ccb 100644
+--- a/src/models/qwen4exp/kernels/cvec.cu
++++ b/src/models/qwen4exp/kernels/cvec.cu
+@@ -4,21 +4,23 @@
+ 
+ #include <cuda_runtime.h>
+ 
++#include <cmath>
+ #include <stdexcept>
++#include <vector>
+ 
+ namespace basalt::kernels {
+ namespace {
+ 
+ constexpr int THREADS = 256;
+-constexpr int MAXK = 16;   // n_embd up to 4096, held in registers between the dot and the update
++constexpr int MAXK = 16; // n_embd up to 4096, held in registers between the dot and the update
+ 
+-Cvec g_cvec;                 // the description; its device pointers are the uploading device's
++Cvec g_cvec; // the description; its device pointers are the uploading device's
+ bool g_on_host = false;
+ // the tables on every device that holds them (a layer split applies the vector on several)
+ constexpr int kDevices = 64;
+-struct DevTables { float* dir = nullptr; float* s = nullptr; int* on = nullptr; };
++struct DevTables { float* dir = nullptr; float* s = nullptr; float* dir2 = nullptr; float* s2 = nullptr; int* on = nullptr; };
+ DevTables g_dev[kDevices];
+-std::vector<float> g_dir_host, g_s_host;
++std::vector<float> g_dir_host, g_s_host, g_dir_host2, g_s_host2;
+ int cur_device() {
+     int d = 0;
+     if (cudaGetDevice(&d) != cudaSuccess || d < 0 || d >= kDevices) d = 0;
+@@ -28,16 +30,28 @@ bool upload_here(std::string& err) {
+     DevTables& t = g_dev[cur_device()];
+     if (t.dir != nullptr) return true;
+     const int flag = g_on_host ? 1 : 0;
++    const bool two = !g_dir_host2.empty();
+     if (cudaMalloc(&t.dir, g_dir_host.size() * sizeof(float)) != cudaSuccess ||
+-        cudaMalloc(&t.s, g_s_host.size() * sizeof(float)) != cudaSuccess || cudaMalloc(&t.on, sizeof(int)) != cudaSuccess ||
++        cudaMalloc(&t.s, g_s_host.size() * sizeof(float)) != cudaSuccess ||
++        cudaMalloc(&t.on, sizeof(int)) != cudaSuccess ||
+         basalt::core::device_copy(t.dir, g_dir_host.data(), g_dir_host.size() * sizeof(float), cudaMemcpyHostToDevice) != cudaSuccess ||
+         basalt::core::device_copy(t.s, g_s_host.data(), g_s_host.size() * sizeof(float), cudaMemcpyHostToDevice) != cudaSuccess ||
+         basalt::core::device_copy(t.on, &flag, sizeof(int), cudaMemcpyHostToDevice) != cudaSuccess) {
+         if (t.dir != nullptr) cudaFree(t.dir);
+-        if (t.s != nullptr) cudaFree(t.s);
+-        if (t.on != nullptr) cudaFree(t.on);
++        t = DevTables{};
+         err = "control vector: device allocation failed";
++        return false;
++    }
++    if (two &&
++        (cudaMalloc(&t.dir2, g_dir_host2.size() * sizeof(float)) != cudaSuccess ||
++         cudaMalloc(&t.s2, g_s_host2.size() * sizeof(float)) != cudaSuccess ||
++         basalt::core::device_copy(t.dir2, g_dir_host2.data(), g_dir_host2.size() * sizeof(float), cudaMemcpyHostToDevice) != cudaSuccess ||
++         basalt::core::device_copy(t.s2, g_s_host2.data(), g_s_host2.size() * sizeof(float), cudaMemcpyHostToDevice) != cudaSuccess)) {
++        cudaFree(t.dir);
++        cudaFree(t.s);
++        cudaFree(t.on);
+         t = DevTables{};
++        err = "control vector: device allocation failed (second direction)";
+         return false;
+     }
+     return true;
+@@ -46,19 +60,23 @@ bool upload_here(std::string& err) {
+ // the fused hyper-connection read's gate (fused_gr.cu), so a write done here is bitwise the one it would have folded
+ __device__ __forceinline__ float sigmoidf_(float x) { return 1.0f / (1.0f + expf(-x)); }
+ 
+-// one block per (token, stream): the pending write, then h . v over the stream, then the update.  The tokens ride the
++// one block per (token, stream): the pending write, then h . v over the stream, then the update. The tokens ride the
+ // grid's x, whose limit is 2^31 - 1: grid y stops at 65535, a prompt chunk of 65536 rows and more.
++// With a second direction (--cvec-combine separate), the first direction's update stays in registers and the second
++// pass's dot reads it, so the two projections apply in order, as Strata's --cvec-combine separate does.
+ __global__ void cvec_kernel(float* __restrict__ R, const float* __restrict__ dir, const float* __restrict__ s_l,
+-                            const int* __restrict__ on, int mode, int64_t layer, int n, int hc, int64_t r_ld,
+-                            const float* __restrict__ bo, int64_t bo_ld, const float* __restrict__ inj,
+-                            int64_t inj_ld, int write) {
++    const int* __restrict__ on, int mode, int64_t layer, int n, int hc, int64_t r_ld,
++    const float* __restrict__ bo, int64_t bo_ld, const float* __restrict__ inj,
++    int64_t inj_ld, int write, const float* __restrict__ dir2, const float* __restrict__ s2_l) {
+     const int64_t t = blockIdx.x;
+     const int c = blockIdx.y;
+     float* r = R + t * r_ld + (int64_t) c * n;
+     const float s = s_l[layer];
+-    const bool steer = *on != 0 && s != 0.0f;   // uniform over the block
++    const float s2 = dir2 != nullptr ? s2_l[layer] : 0.0f;
++    const bool steer = *on != 0 && (s != 0.0f || s2 != 0.0f); // uniform over the block
+     if (!steer && !write) return;
+     const float* v = dir + layer * n;
++    const float* v2 = dir2 != nullptr ? dir2 + layer * n : nullptr;
+     const float w = write ? 2.0f * sigmoidf_(inj[t * inj_ld + c] / (float) hc) : 0.0f;
+     const float* b = write ? bo + t * bo_ld : nullptr;
+     float x[MAXK];
+@@ -86,14 +104,53 @@ __global__ void cvec_kernel(float* __restrict__ R, const float* __restrict__ dir
+             if (threadIdx.x == 0) part[0] = p;
+         }
+         __syncthreads();
+-        dot = part[0] * s;   // s (h . v)
++        dot = part[0] * s; // s (h . v)
++    }
++    if (dir2 == nullptr) {
++#pragma unroll
++        for (int k = 0; k < MAXK; ++k) {
++            const int d = threadIdx.x + k * THREADS;
++            if (d < n) {
++                float xv = x[k];
++                if (steer) xv = mode == 0 ? fmaf(-dot, v[d], xv) : xv + v[d];
++                r[d] = xv;
++            }
++        }
++        return;
++    }
++    // --cvec-combine separate: the first direction's update, in registers, then the second pass over its result
++    float dot2 = 0.0f;
++#pragma unroll
++    for (int k = 0; k < MAXK; ++k) {
++        const int d = threadIdx.x + k * THREADS;
++        if (d < n) {
++            float xv = x[k];
++            if (steer && s != 0.0f) xv = mode == 0 ? fmaf(-dot, v[d], xv) : xv + v[d];
++            x[k] = xv;
++            if (steer && mode == 0 && s2 != 0.0f) dot2 = fmaf(xv, v2[d], dot2);
++        }
++    }
++    if (steer && mode == 0 && s2 != 0.0f) {
++        __shared__ float part2[THREADS / 32];
++#pragma unroll
++        for (int o = 16; o > 0; o >>= 1) dot2 += __shfl_xor_sync(0xffffffffu, dot2, o);
++        if ((threadIdx.x & 31) == 0) part2[threadIdx.x >> 5] = dot2;
++        __syncthreads();
++        if (threadIdx.x < 32) {
++            float p = threadIdx.x < THREADS / 32 ? part2[threadIdx.x] : 0.0f;
++#pragma unroll
++            for (int o = 16; o > 0; o >>= 1) p += __shfl_xor_sync(0xffffffffu, p, o);
++            if (threadIdx.x == 0) part2[0] = p;
++        }
++        __syncthreads();
++        dot2 = part2[0] * s2;
+     }
+ #pragma unroll
+     for (int k = 0; k < MAXK; ++k) {
+         const int d = threadIdx.x + k * THREADS;
+         if (d < n) {
+             float xv = x[k];
+-            if (steer) xv = mode == 0 ? fmaf(-dot, v[d], xv) : xv + v[d];
++            if (steer && s2 != 0.0f) xv = mode == 0 ? fmaf(-dot2, v2[d], xv) : xv + v2[d];
+             r[d] = xv;
+         }
+     }
+@@ -104,10 +161,16 @@ __global__ void cvec_kernel(float* __restrict__ R, const float* __restrict__ dir
+ const Cvec& cvec() { return g_cvec; }
+ 
+ bool cvec_upload(const std::vector<float>& dir, const std::vector<float>& s, int mode, int first, int last,
+-                 int64_t n_embd, int64_t hc, std::string& err) {
++                 int64_t n_embd, int64_t hc, std::string& err,
++                 const std::vector<float>& dir2, const std::vector<float>& s2) {
+     if (n_embd < 1 || n_embd > (int64_t) THREADS * MAXK) { err = "control vector: unsupported n_embd"; return false; }
+     if (s.empty() || dir.size() != s.size() * (size_t) n_embd) { err = "control vector: bad table sizes"; return false; }
+-    int prev = 0;   // a new vector replaces the old one on every device
++    const bool two = !dir2.empty(), two_s = !s2.empty();
++    if (two != two_s || (two && (dir2.size() != dir.size() || s2.size() != s.size()))) {
++        err = "control vector: the second direction's tables must match the first";
++        return false;
++    }
++    int prev = 0; // a new vector replaces the old one on every device
+     cudaGetDevice(&prev);
+     for (int d = 0; d < kDevices; ++d) {
+         if (g_dev[d].dir == nullptr) continue;
+@@ -115,6 +178,8 @@ bool cvec_upload(const std::vector<float>& dir, const std::vector<float>& s, int
+         cudaDeviceSynchronize();
+         cudaFree(g_dev[d].dir);
+         cudaFree(g_dev[d].s);
++        cudaFree(g_dev[d].dir2);
++        cudaFree(g_dev[d].s2);
+         cudaFree(g_dev[d].on);
+         g_dev[d] = DevTables{};
+     }
+@@ -122,16 +187,22 @@ bool cvec_upload(const std::vector<float>& dir, const std::vector<float>& s, int
+     g_cvec = Cvec{};
+     g_dir_host = dir;
+     g_s_host = s;
++    g_dir_host2 = two ? dir2 : std::vector<float>();
++    g_s_host2 = two ? s2 : std::vector<float>();
+     g_on_host = true;
+     if (!upload_here(err)) {
+         g_dir_host.clear();
+         g_s_host.clear();
++        g_dir_host2.clear();
++        g_s_host2.clear();
+         g_on_host = false;
+         return false;
+     }
+     const DevTables& t = g_dev[cur_device()];
+     g_cvec.dir = t.dir;
+     g_cvec.s = t.s;
++    g_cvec.dir2 = two ? t.dir2 : nullptr;
++    g_cvec.s2 = two ? t.s2 : nullptr;
+     g_cvec.on = t.on;
+     g_cvec.mode = mode;
+     g_cvec.first = first;
+@@ -139,7 +210,7 @@ bool cvec_upload(const std::vector<float>& dir, const std::vector<float>& s, int
+     g_cvec.n_embd = n_embd;
+     g_cvec.hc = hc;
+     g_cvec.steered.assign(s.size(), false);
+-    for (size_t l = 0; l < s.size(); ++l) g_cvec.steered[l] = s[l] != 0.0f;
++    for (size_t l = 0; l < s.size(); ++l) g_cvec.steered[l] = s[l] != 0.0f || (two && s2[l] != 0.0f);
+     return true;
+ }
+ 
+@@ -153,7 +224,7 @@ void cvec_set_enabled(bool on) {
+     for (int d = 0; d < kDevices; ++d) {
+         if (g_dev[d].on == nullptr) continue;
+         cudaSetDevice(d);
+-        cudaDeviceSynchronize();   // nothing in flight may still read the flag
++        cudaDeviceSynchronize(); // nothing in flight may still read the flag
+         basalt::core::device_copy(g_dev[d].on, &v, sizeof(int), cudaMemcpyHostToDevice);
+     }
+     cudaSetDevice(prev);
+@@ -169,8 +240,7 @@ void cvec_apply(float* R, int64_t layer, int64_t T, int64_t r_ld, const float* b
+     if (t.dir == nullptr) throw std::runtime_error("cvec_apply: the control vector is not on this device (cvec_replicate)");
+     const dim3 grid((unsigned) T, (unsigned) g_cvec.hc);
+     cvec_kernel<<<grid, THREADS, 0, (cudaStream_t) stream>>>(R, t.dir, t.s, t.on, g_cvec.mode, layer,
+-                                                            (int) g_cvec.n_embd, (int) g_cvec.hc, r_ld, bo, bo_ld,
+-                                                            inj, inj_ld, write ? 1 : 0);
++        (int) g_cvec.n_embd, (int) g_cvec.hc, r_ld, bo, bo_ld, inj, inj_ld, write ? 1 : 0, t.dir2, t.s2);
+     if (cudaPeekAtLastError() != cudaSuccess) throw std::runtime_error("cvec_apply: launch failed");
+ }
+ 
+diff --git a/src/program/cli/flag_help.inc b/src/program/cli/flag_help.inc
+index 561032f68de33ac91db42abb19875fea167016fc..0d0250288f99b36e9a5441f244604d936c1e536a 100644
+--- a/src/program/cli/flag_help.inc
++++ b/src/program/cli/flag_help.inc
+@@ -170,6 +170,7 @@
+ "  --control-vector-layer-range A B  the layers it follows (inclusive; default 1 .. the last)\n"
+ "  --cvec-mode add|project  h += s v (default) or h -= s (h.v) v with v unit\n"
+ "  --cvec-dir per-layer|single:L  each layer's own direction (default) or layer L's everywhere (project)\n"
++"  --cvec-combine blend|separate  how several vectors combine per layer: summed into one direction (default, llama.cpp), or each its own pass, in order\n"
+ "  --prefill CHUNK      batched prompt processing in chunks of CHUNK tokens (default auto); auto = the fewest\n"
+ "                       equal chunks of at most 16384 tokens (32768 for packs whose expert blobs\n"
+ "                       exceed 1.5 MiB, such as NVFP4), within\n"
+diff --git a/tests/models/qwen4exp/kernels/cvec_parity.cpp b/tests/models/qwen4exp/kernels/cvec_parity.cpp
+index 08a28cf573b057135937bc56378bf2e28412896e..715a2a9d1d3bbd8d8689265de021106cc07ed0df 100644
+--- a/tests/models/qwen4exp/kernels/cvec_parity.cpp
++++ b/tests/models/qwen4exp/kernels/cvec_parity.cpp
+@@ -279,6 +279,95 @@ int main() {
+         k::cvec_set_enabled(true);
+     }
+ 
++    // ---- 7. --cvec-combine separate: two directions per layer, each its own pass in order (rank-2)
++    std::printf("separate\n");
++    {
++        // fresh unit directions at kLayer: v1 (s = 1) and v2 (s = 0.5), v2 deliberately NOT orthogonal to v1,
++        // so the sequential result differs from what a blend of the two would give
++        std::vector<float> u1((size_t) N), u2((size_t) N);
++        double n1 = 0.0;
++        for (auto& x : u1) { x = nd(rng); n1 += (double) x * x; }
++        n1 = std::sqrt(n1);
++        double n2 = 0.0;
++        for (int64_t j = 0; j < N; ++j) {
++            u2[(size_t) j] = nd(rng) + 0.5f * u1[(size_t) j] / (float) n1;
++            n2 += (double) u2[(size_t) j] * u2[(size_t) j];
++        }
++        n2 = std::sqrt(n2);
++        std::vector<float> dA((size_t) (L * N), 0.0f), sA((size_t) L, 0.0f);
++        std::vector<float> dB((size_t) (L * N), 0.0f), sB((size_t) L, 0.0f);
++        for (int64_t j = 0; j < N; ++j) {
++            dA[(size_t) (kLayer * N + j)] = (float) (u1[(size_t) j] / n1);
++            dB[(size_t) (kLayer * N + j)] = (float) (u2[(size_t) j] / n2);
++        }
++        sA[(size_t) kLayer] = 1.0f;
++        sB[(size_t) kLayer] = 0.5f;
++        if (!k::cvec_upload(dA, sA, /*project*/ 0, 4, 44, N, HC, err, dB, sB)) {
++            std::fprintf(stderr, "%s\n", err.c_str());
++            return 2;
++        }
++        check(k::cvec().covers(kLayer), "separate: a layer either table steers is covered");
++        up(dR, R);
++        k::cvec_apply(dR, kLayer, T, D, nullptr, 0, nullptr, 0, false, nullptr);
++        ck(cudaDeviceSynchronize(), "separate");
++        {
++            const auto got = down(dR, R.size());
++            double worst = 0.0;
++            for (int64_t t = 0; t < T; ++t)
++                for (int64_t c = 0; c < HC; ++c) {
++                    const float* h = R.data() + t * D + c * N;
++                    const float* v1 = dA.data() + kLayer * N;
++                    const float* v2 = dB.data() + kLayer * N;
++                    // sequential: v1 first (s = 1), then v2 (s = 0.5) on the updated stream
++                    double d1 = 0.0;
++                    for (int64_t j = 0; j < N; ++j) d1 += (double) h[j] * v1[j];
++                    std::vector<double> h1((size_t) N);
++                    for (int64_t j = 0; j < N; ++j) h1[(size_t) j] = h[j] - d1 * v1[j];
++                    double d2 = 0.0;
++                    for (int64_t j = 0; j < N; ++j) d2 += h1[(size_t) j] * v2[j];
++                    for (int64_t j = 0; j < N; ++j) {
++                        const double want = h1[(size_t) j] - 0.5 * d2 * v2[j];
++                        worst = std::fmax(worst, std::fabs((double) got[(size_t) (t * D + c * N + j)] - want));
++                    }
++                }
++            std::printf("    max |err| %.3g\n", worst);
++            check(worst < 1e-4, "separate: h - s1(h.v1)v1, then - s2(h'.v2)v2, in order");
++        }
++        // a layer only the SECOND table steers: covered, and that direction alone applies there
++        const int64_t kOnly2 = 8;
++        for (int64_t j = 0; j < N; ++j) dB[(size_t) (kOnly2 * N + j)] = dA[(size_t) (kLayer * N + j)];
++        sB[(size_t) kOnly2] = 1.0f;
++        if (!k::cvec_upload(dA, sA, /*project*/ 0, 4, 44, N, HC, err, dB, sB)) {
++            std::fprintf(stderr, "%s\n", err.c_str());
++            return 2;
++        }
++        check(k::cvec().covers(kOnly2) && !k::cvec().covers(kOff), "separate: a second-table-only layer is covered");
++        up(dR, R);
++        k::cvec_apply(dR, kOnly2, T, D, nullptr, 0, nullptr, 0, false, nullptr);
++        ck(cudaDeviceSynchronize(), "separate, second table only");
++        {
++            const auto got = down(dR, R.size());
++            double worst = 0.0;
++            for (int64_t t = 0; t < T; ++t)
++                for (int64_t c = 0; c < HC; ++c) {
++                    const float* h = R.data() + t * D + c * N;
++                    const float* v = dB.data() + kOnly2 * N;
++                    double dot = 0.0;
++                    for (int64_t j = 0; j < N; ++j) dot += (double) h[j] * v[j];
++                    for (int64_t j = 0; j < N; ++j)
++                        worst = std::fmax(worst, std::fabs((double) got[(size_t) (t * D + c * N + j)] - (h[j] - dot * v[j])));
++                }
++            check(worst < 1e-4, "separate: a second-table-only layer projects v2 alone (s = 1)");
++        }
++        // the per-request switch reaches both tables: off is the stock model again, bitwise
++        k::cvec_set_enabled(false);
++        up(dR, R);
++        k::cvec_apply(dR, kLayer, T, D, nullptr, 0, nullptr, 0, false, nullptr);
++        ck(cudaDeviceSynchronize(), "separate off");
++        check(std::memcmp(down(dR, R.size()).data(), R.data(), R.size() * 4) == 0, "separate, off: R unchanged");
++        k::cvec_set_enabled(true);
++    }
++
+     std::printf(g_fail ? "cvec_parity: %d FAILED\n" : "cvec_parity: all passed\n", g_fail);
+     return g_fail ? 1 : 0;
+ }

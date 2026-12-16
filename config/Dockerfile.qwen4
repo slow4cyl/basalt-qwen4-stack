@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
-# Basalt (e98ded51 with both kit patches), built for Qwen4-35B-A3B / RTX 5090 (sm_120a) only.
+# Basalt (qualified Y or experimental P24), built for Qwen4-35B-A3B / RTX 5090 (sm_120a) only.
 # Upstream moved the Python venv into the cmake build (uv + pyproject.toml +
 # uv.lock; requirements.txt no longer exists) — mirrored here from their
 # root Dockerfile. The ENTRYPOINT stays bare CLI (the qwen4.sh wrapper passes
 # full args; upstream's config-file entrypoint is deliberately NOT adopted).
 # Build from the patched Basalt checkout produced by install.sh.
-#   docker build -f Dockerfile.qwen4 -t basalt-qwen4:perf-p2b4 .
+# The installer supplies this file with -f and the prepared checkout as context.
 
 ARG CUDA_TAG=13.4.3
 ARG BASALT_MODELS=qwen4exp
@@ -14,6 +14,7 @@ ARG BASALT_MODELS=qwen4exp
 FROM nvidia/cuda:${CUDA_TAG}-devel-ubuntu24.04 AS builder
 
 ARG BASALT_MODELS
+ARG BUILD_JOBS=16
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -33,7 +34,7 @@ RUN cmake -S . -B build -G Ninja \
         -DBASALT_MODELS="${BASALT_MODELS}" \
         -DCMAKE_CUDA_ARCHITECTURES=120 \
     && UV_PYTHON=/usr/bin/python3 UV_PYTHON_PREFERENCE=only-system UV_PYTHON_DOWNLOADS=never \
-       cmake --build build --parallel 16
+       cmake --build build --parallel "${BUILD_JOBS}"
 
 # ----------------------------------------------------------------- final stage
 FROM nvidia/cuda:${CUDA_TAG}-runtime-ubuntu24.04

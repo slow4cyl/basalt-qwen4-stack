@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Qwen4-35B-A3B • RTX 5090 • Basalt e98ded51 + separate vectors + DFlash2
+# Qwen4-35B-A3B • RTX 5090 • Basalt Y or P24 + separate vectors + DFlash2
 # For kit installs use start-stack.sh {start|status|logs|restart|stop}.
 # See README.md and VERSIONS.md for tuning, empty overrides and access control.
 # Keep the model and cache paths inside the install directory by default.

@@ -13,7 +13,32 @@ The script uses only the Python standard library and connects to `127.0.0.1:1818
 
 The benchmark uses the same greedy Python LRU cache task as the reference tests. For one client it reports the median engine decode rate across five requests capped at 512 tokens. For concurrent runs it adds an individual work item number to the prompt and requests 384 tokens per client. Each wave starts behind a thread barrier. The script reports output tokens divided by time from the first request to the final completion, plus p95 time to first visible text. It flags competing traffic and changed replies on repeats. A different cache history, GPU state or host can change both output and speed.
 
+## P24 on Basalt v0.8.0
+
+[Engineering notes](../docs/P24.md) · [512K run](CONTEXT.md) · [P24 measurements](data/p24/)
+
+The short script above retains the older 384-token concurrent workload. The 15 December series used separate prompts and budgets. Compare each row only with its own control. In the CSVs, Y is the qualified earlier image, P24 is the experimental layer on that earlier image, Y080 is the ported v0.8.0 control and **P24080 is the build installed by `--variant p24`**.
+
+| Test | Y080 | P24080 | Difference |
+|---|---:|---:|---:|
+| Warm solo code, engine tok/s | 915.64 | 935.88 | +2.21% |
+| Warm solo prose, engine tok/s | 575.28 | 590.28 | +2.61% |
+| Independent code, 1,024 tokens, client tok/s | 732.55 | 748.45 | +2.17% |
+| Independent prose, 896 tokens, client tok/s | 506.31 | 518.34 | +2.38% |
+| 48 code clients × 448 tokens, aggregate tok/s | 3,479 | 4,327 | +24.37% |
+| 64 code clients × 512 tokens, aggregate tok/s | 3,958 | 4,936 | +24.70% |
+| 64 prose clients, up to 480 each, aggregate tok/s | 3,230 | 4,225 | +30.82% |
+| 64 mixed clients × 512 tokens, aggregate tok/s | 3,667 | 4,562 | +24.41% |
+
+Two pairs ran in opposite orders on the same tuned 5090. Each process supplies one replication. Coding throughput improved 24.51% and 24.89% in those pairs. That is limited evidence about variance. [Workloads](data/p24/workloads.csv) includes both orders and counts of changed replies. [Delivery](data/p24/delivery.csv) contains mean per-launch P95 latency in milliseconds and mean counts of streams with 50 ms pauses. Multiply the latter by two for totals over both launches.
+
+[Answers](data/p24/answers.csv) compares outputs across builds and repeats. [History](data/p24/history-summary.csv) compares different preceding workloads. [Active times](data/p24/active-means.csv) and [startup](data/p24/startup-median.csv) use seconds. [Rebuild the charts](../scripts/figures.py) with `python3 scripts/figures.py`.
+
 ## Throughput
+
+**Stable Y archive.** All results below belong to the 14 December series. Its sustained test does not qualify P24.
+
+
 
 **Reference system** · 14 December 2026 · One RTX 5090 32 GB · AMD EPYC 4585PX · 46.6 GiB RAM · NVMe · Linux · NVIDIA 620.85.02 · CUDA 13.4.3 · 600 W limit
 
@@ -36,8 +61,8 @@ Each solo rate is the median of five 512-token runs with seed 42 and reasoning o
 ### What changed
 
 - **A** is the earlier Basalt build with separate vector support. **Q** adds four-row DFlash2 at 48 or more slots, segmented KV preparation and a corrected proposal stride. [Original measurements](data/bench404-AQ.csv) · [Varied workloads](data/bench404-AQ-variety.csv)
-- **Y** is the kit preset. It adds two cache settings to Q. The final comparison ran Q, Y, Y, Q in fresh processes at the same clocks. Both pairings improved throughput on all four 64-client tasks. [Complete table](data/p4pairy-QY.csv)
-- The README compares A with Y across the two rounds. The final cache change alone improved 64-client throughput by **1.84–4.37%** over Q and reduced the p95 time to first visible text by **6.69–11.57%**. Solo performance stayed flat. Two paired trials show repeatability on this host, with limited information about variance. [All three configurations](data/progress-Y.csv)
+- **Y** is the stable preset. It adds two cache settings to Q. The final comparison ran Q, Y, Y, Q in fresh processes at the same clocks. Both pairings improved throughput on all four 64-client tasks. [Complete table](data/p4pairy-QY.csv)
+- The [progress table](data/progress-Y.csv) compares A with Y across the two rounds. The final cache change alone improved 64-client throughput by **1.84–4.37%** over Q and reduced the p95 time to first visible text by **6.69–11.57%**. Solo performance stayed flat. Two paired trials show repeatability on this host, with limited information about variance. [All three configurations](data/progress-Y.csv)
 
 ## Long context
 
@@ -52,6 +77,8 @@ A long chat can fill the shared KV pool. When that happens, some experts may mov
 The 16K and 65K cold rates were 0.61% and 0.13% lower than Q. In the [deep sequence](data/p4longy-deep.csv), the server read 999,898 tokens, repeated the request, read 389,896 different tokens, answered 14 coding prompts and returned to each archive. Q and Y matched on all 19 answers. Both found all five keys and reused 999,897 and 389,891 tokens on the two returns.
 
 ### Why one checkpoint mattered
+
+![Stable Y reduced the 65K retry from 1,813 ms to 49 ms](../docs/images/retention.svg)
 
 The previous pool held 63 saved checkpoints plus a buffer for a save in flight. Filling every slot could displace the checkpoint taken just before an answer. The completed conversation was too long to match an exact retry of the original request. With 4,160 MiB the pool held 64 saved checkpoints plus the save buffer. A separate 1,024-token threshold favored longer conversations in the parked RAM cache.
 

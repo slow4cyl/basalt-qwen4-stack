@@ -1,0 +1,179 @@
+{
+  "model": {
+    "version": "0.8.0",
+    "commit": 8573698,
+    "model": "Qwen4-35B-A3B",
+    "context": 1048576,
+    "max_context": 1048576,
+    "batch_slots": 64,
+    "spec": 8,
+    "eos_ids": "248044,248046",
+    "logit_bias": 248320,
+    "quant": "NVFP4",
+    "kv": "nvfp4"
+  },
+  "started": "2026-12-16T03:07:25+00:00",
+  "finished": "2026-12-16T03:14:03+00:00",
+  "files": {
+    "seed.txt": {
+      "bytes": 107,
+      "sha256": "f69d29fd27cad1ce3e3e5126b716e5dc8fb0ee71be468b108b5593ef2cac2132"
+    },
+    "first.txt": {
+      "bytes": 402581,
+      "sha256": "ae2189c00a29b1cda0ad44190eff4aab75229619080119db49d82c03610eac70"
+    },
+    "second.txt": {
+      "bytes": 402581,
+      "sha256": "357e295c978e67be3d8f73fdb239ba9eae83f9b7afcc104d4397204a137a53ac"
+    },
+    "combined.txt": {
+      "bytes": 805162,
+      "sha256": "024eac49642ce45bcd368819ccfdd16dbc4a424451f4f0ac06f5fa1e562af44d"
+    },
+    "replay.txt": {
+      "bytes": 805407,
+      "sha256": "f72e26db7bbd35392524e2fd8d82d0da86e4970ac3744dacb56c6cca633c5720"
+    }
+  },
+  "seed": "Continue this sequence to 999999, incrementing by one per line:\nregister(393026, \"station_393026\", 393027)\n",
+  "temperature": 0,
+  "replay_overhead": 47,
+  "combined_tokens": 524288,
+  "expected": "station_393027",
+  "occurrences": 1,
+  "answer": "station_393027",
+  "first": {
+    "usage": {
+      "prompt_tokens": 48,
+      "completion_tokens": 262144,
+      "total_tokens": 262192
+    },
+    "wall_s": 176.2656,
+    "request": {
+      "path": "/v1/completions",
+      "finish": "length",
+      "prompt_tokens": 48,
+      "reused": 0,
+      "output_tokens": 262144,
+      "duration_s": 176.3,
+      "prompt_ms": 0.2,
+      "decode_tok_s": 1487.3,
+      "ttft_s": 0.07,
+      "drafts_accepted": 227070,
+      "drafts_offered": 241001
+    },
+    "first_text_s": 0.0662,
+    "stream_samples": [
+      [
+        32768,
+        20.30854
+      ],
+      [
+        65536,
+        42.02905
+      ],
+      [
+        98304,
+        64.39246
+      ],
+      [
+        131072,
+        86.64944
+      ],
+      [
+        163840,
+        109.56873
+      ],
+      [
+        196608,
+        132.35716
+      ],
+      [
+        229376,
+        153.94679
+      ],
+      [
+        262144,
+        176.26388
+      ]
+    ]
+  },
+  "second": {
+    "usage": {
+      "prompt_tokens": 262144,
+      "completion_tokens": 262144,
+      "total_tokens": 524288
+    },
+    "wall_s": 204.0482,
+    "request": {
+      "path": "/v1/completions",
+      "finish": "length",
+      "prompt_tokens": 262144,
+      "reused": 0,
+      "output_tokens": 262144,
+      "duration_s": 204.0,
+      "prompt_ms": 7506.0,
+      "decode_tok_s": 1333.9,
+      "ttft_s": 7.55,
+      "drafts_accepted": 225965,
+      "drafts_offered": 246296
+    },
+    "first_text_s": 7.5463,
+    "stream_samples": [
+      [
+        32768,
+        30.85223
+      ],
+      [
+        65536,
+        54.40388
+      ],
+      [
+        98304,
+        78.4769
+      ],
+      [
+        131072,
+        103.05068
+      ],
+      [
+        163840,
+        128.31472
+      ],
+      [
+        196608,
+        153.52257
+      ],
+      [
+        229376,
+        178.54418
+      ],
+      [
+        262144,
+        204.04674
+      ]
+    ]
+  },
+  "replay": {
+    "usage": {
+      "prompt_tokens": 524335,
+      "completion_tokens": 8,
+      "total_tokens": 524343
+    },
+    "wall_s": 16.8557,
+    "request": {
+      "path": "/v1/completions",
+      "finish": "stop",
+      "prompt_tokens": 524335,
+      "reused": 0,
+      "output_tokens": 8,
+      "duration_s": 16.9,
+      "prompt_ms": 16505.5,
+      "decode_tok_s": 184.4,
+      "ttft_s": 16.83,
+      "drafts_accepted": 6,
+      "drafts_offered": 17
+    }
+  }
+}

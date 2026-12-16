@@ -2,7 +2,8 @@
 # install.sh — one-shot installer for the Qwen4-35B-A3B Basalt serving stack.
 #
 # Usage:
-#   ./install.sh                          build the pinned engine image, install, start
+#   ./install.sh                          install the qualified Y preset
+#   ./install.sh --variant p24            experimental Basalt v0.8.0 in ~/basalt-stack-p24
 #   ./install.sh --mode load --image-tar stack.tar
 #                                         load a prebuilt image instead of compiling
 #   ./install.sh --prefix DIR             install location (default: ~/basalt-stack)
@@ -12,15 +13,16 @@
 #   ./install.sh --skip-verify            skip the pack sha256 verification
 #   ./install.sh --dry-run                print the plan, change nothing
 #
-# Downloads (public, permissive — see README "Licenses"):
+# Downloads (see VERSIONS.md for pins and licenses):
 #   model pack   34.4 GB   Hugging Face jesdga/Qwen4-35B-A3B-Basalt (Apache-2.0)
-#   engine       ~100 MB   github.com/jesdga95/basalt @ e98ded51 (MIT)
+#   engine       ~100 MB   github.com/jesdga95/basalt @ e98ded51 or v0.8.0 (MIT)
 #   cvec vectors  428 KB   github.com/cxfcxf/qwen4-35b-cvec (Apache-2.0)
 # Requires: Linux x86_64, Docker + NVIDIA container toolkit, an sm_120/121
 # Blackwell GPU, >= 50 GiB free disk, curl, git + python3.11 (build mode).
 set -euo pipefail
 
-PREFIX="$HOME/basalt-stack"
+PREFIX=""
+VARIANT=stable
 MODE=build
 IMAGE_TAR=""
 PORT=18185
@@ -33,7 +35,7 @@ ENGINE_REPO="https://github.com/jesdga95/basalt.git"
 ENGINE_SHA="e98ded51ac173551e9512fbaabc67fb7473f9b80"
 IMAGE_TAG="basalt-qwen4:perf-p2b4"
 CUDA_TAG="13.4.3"
-CONTAINER="${CONTAINER:-basalt-qwen4}"
+BUILD_JOBS=16
 PACK_REPO="jesdga/Qwen4-35B-A3B-Basalt"
 PACK_FILE="Qwen4-35B-A3B-NVFP4.basalt"
 PACK_URL="https://huggingface.co/${PACK_REPO}/resolve/main/${PACK_FILE}"
@@ -53,30 +55,51 @@ info() { printf 'install: %s\n' "$*"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --variant)             VARIANT="${2:-}"; shift 2 ;;
     --mode)                MODE="${2:-}"; shift 2 ;;
     --image-tar)           IMAGE_TAR="${2:-}"; shift 2 ;;
-    --prefix)              PREFIX="${2:-}"; shift 2 ;;
+    --prefix)              PREFIX="${2:-}"; [ -n "$PREFIX" ] || die "missing prefix"; shift 2 ;;
     --port)                PORT="${2:-}"; shift 2 ;;
     --no-start)            DO_START=0; shift ;;
     --install-host-tuning) DO_HOST_TUNING=1; shift ;;
     --skip-verify)         SKIP_VERIFY=1; shift ;;
     --dry-run)             DRY=1; shift ;;
-    -h|--help)             sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)             sed -n '2,/^set -/ { /^set -/!p; }' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)                     die "unknown option: $1 (see --help)" ;;
   esac
 done
+case "$VARIANT" in
+  stable)
+    PREFIX="${PREFIX:-$HOME/basalt-stack}"
+    CONTAINER="${CONTAINER:-basalt-qwen4}"
+    ;;
+  p24)
+    PREFIX="${PREFIX:-$HOME/basalt-stack-p24}"
+    CONTAINER="${CONTAINER:-basalt-qwen4-p24}"
+    ENGINE_SHA=bb70ebecd4fa0a0413aceaa42922f36b3fe810b7
+    IMAGE_TAG=basalt-qwen4:p24-0.8.0
+    BUILD_JOBS=8
+    info "Experimental P24 on Basalt v0.8.0. Output can differ, especially after long prompts. See docs/P24.md."
+    ;;
+  *) die "--variant must be stable or p24" ;;
+esac
 { [ "$MODE" = build ] || [ "$MODE" = load ]; } || die "--mode must be build|load"
 if [ "$MODE" = load ] && [ -z "$IMAGE_TAR" ]; then die "--mode load needs --image-tar PATH"; fi
 
 [[ -n "$PREFIX" && "$PREFIX" != / ]] || die "choose a non-root installation directory"
 [[ "$PORT" =~ ^[1-9][0-9]{0,4}$ && "$PORT" -le 65535 ]] || die "expected port 1 to 65535"
 [[ "$PREFIX" = /* ]] || PREFIX="$PWD/$PREFIX"
+if [ -f "$PREFIX/.stack-variant" ]; then
+  [[ "$(<"$PREFIX/.stack-variant")" == "$VARIANT" ]] || die "different variant already installed here. Choose another --prefix"
+elif [ "$VARIANT" = p24 ] && { [ -e "$PREFIX/start-stack.sh" ] || [ -e "$PREFIX/qwen4.sh" ]; }; then
+  die "existing installation detected. Choose a separate P24 --prefix"
+fi
 # ---------------- 1. preflight ----------------
 info "=== 1/7 preflight ==="
 [ "$(uname -s)" = Linux ] || die "Linux only (got $(uname -s))"
 [ "$(uname -m)" = x86_64 ] || info "warning: x86_64 expected (got $(uname -m)) — the pinned image/build path assumes it"
 command -v curl >/dev/null || die "curl is required"
-command -v docker >/dev/null 2>&1 || die "docker not found — install Docker + the NVIDIA container toolkit first (README: Quick start)"
+[ "$DRY" -eq 1 ] || command -v docker >/dev/null 2>&1 || die "docker not found — install Docker + the NVIDIA container toolkit first (README: Quick start)"
 command -v git >/dev/null 2>&1 || [ "$MODE" = load ] || die "git not found (needed for --mode build)"
 if [ "$MODE" = build ]; then
   python3 -c 'import tomllib' >/dev/null 2>&1 || die "Python 3.11+ is required to generate the Basalt flags"
@@ -105,11 +128,19 @@ if [ "$DRY" -eq 0 ]; then
   if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -Fx "$CONTAINER" >/dev/null; then
     die "a container named '$CONTAINER' already exists — inspect it first or choose a new CONTAINER and --port"
   fi
+  if [ "$DO_START" -eq 1 ]; then
+    other=basalt-qwen4-p24
+    [ "$VARIANT" = stable ] || other=basalt-qwen4
+    if docker ps --format '{{.Names}}' | grep -Fxq "$other"; then
+      die "stop $other before starting a second large model on one GPU, or use --no-start"
+    fi
+  fi
   avail="$(df -BG "$HOME" 2>/dev/null | awk 'NR==2 {gsub("G","",$4); print $4}' || true)"
   if [ -n "$avail" ] && [ "$avail" -lt 50 ]; then
     die "only ~${avail} GB free at $HOME — need >= 50 GB (pack 34.4 + image ~6 + build base ~4)"
   fi
 fi
+info "variant $VARIANT, container $CONTAINER, upstream $ENGINE_SHA"
 info "plan: pack + cvec vectors -> $PREFIX/models, wrapper+profile-> $PREFIX, engine image $IMAGE_TAG ($MODE, separate control vectors + four-row DFlash2), port $PORT"
 
 # ---------------- 2. layout + configs ----------------
@@ -118,6 +149,7 @@ install_configs() {
   info "installing wrapper + profile into $PREFIX"
   [ "$DRY" -eq 1 ] && return 0
   mkdir -p "$PREFIX/models" "$PREFIX/cache" "$PREFIX/src"
+  printf '%s\n' "$VARIANT" > "$PREFIX/.stack-variant"
   cp "$HERE/config/qwen4.sh" "$PREFIX/qwen4.sh"
   chmod +x "$PREFIX/qwen4.sh"
   cp "$HERE/config/models/qwen4exp-40x256-5090.prof" "$PREFIX/models/"
@@ -210,39 +242,46 @@ if [ "$MODE" = build ]; then
   build_image() {
     info "building $IMAGE_TAG from $ENGINE_REPO @ ${ENGINE_SHA:0:8} + separate vectors + four-row DFlash2 (CUDA_TAG=$CUDA_TAG)"
     [ "$DRY" -eq 1 ] && return 0
-    if [ ! -d "$PREFIX/src/.git" ]; then
-      git clone --quiet "$ENGINE_REPO" "$PREFIX/src"
-    fi
-    git -C "$PREFIX/src" checkout --quiet "$ENGINE_SHA"
-    # cvec-separate patch: rank-2 control-vector combine (--cvec-combine separate),
-    # required by the standing dose. Anchor-guarded apply script (fails loudly on
-    # a drifted tree) + flag-table regeneration via the tree's own tools/flags/gen.py.
-    if grep -q "int cvec_combine" "$PREFIX/src/include/basalt/models/qwen4exp/options.hpp" 2>/dev/null; then
-      info "checking previously patched source"
-      ( cd "$PREFIX/src" && python3 tools/flags/gen.py --check ) || die "incomplete patch in $PREFIX/src; use a clean source checkout"
-      cmp -s "$HERE/$CVEC_PATCH/cvec.cu" "$PREFIX/src/src/models/qwen4exp/kernels/cvec.cu" || die "different cvec.cu in $PREFIX/src; inspect local edits or use a clean source checkout"
+    if [ "$VARIANT" = p24 ]; then
+      if [ ! -d "$PREFIX/src/.git" ]; then
+        git -c core.autocrlf=false clone --quiet --depth 1 --branch v0.8.0 "$ENGINE_REPO" "$PREFIX/src"
+      fi
+      python3 -B "$HERE/scripts/prepare-p24.py" "$PREFIX/src"
+      (cd "$PREFIX/src" && python3 -B tools/flags/gen.py --check)
     else
-      info "applying cvec-separate patch"
-      ( cd "$PREFIX/src" && python3 "$HERE/$CVEC_PATCH/apply-cvec-separate.py" )
-    fi
-    local draft="$HERE/config/patches/dflash2-5090.patch"
-    if git -C "$PREFIX/src" apply --check "$draft" 2>/dev/null; then
-      info "applying four-row DFlash2 patch"
-      git -C "$PREFIX/src" apply "$draft"
-    elif ! git -C "$PREFIX/src" apply --reverse --check "$draft" 2>/dev/null; then
-      die "DFlash2 source differs from the pinned revision. Inspect $PREFIX/src or choose a fresh --prefix."
-    fi
-    info "checking the 13 patched files against the tested build"
-    (cd "$PREFIX/src" && python3 tools/flags/gen.py --check &&
-      if command -v sha256sum >/dev/null; then
-        sha256sum --check "$HERE/config/patches/engine.sha256"
+      if [ ! -d "$PREFIX/src/.git" ]; then
+        git clone --quiet "$ENGINE_REPO" "$PREFIX/src"
+      fi
+      git -C "$PREFIX/src" checkout --quiet "$ENGINE_SHA"
+      # cvec-separate patch: rank-2 control-vector combine (--cvec-combine separate),
+      # required by the standing dose. Anchor-guarded apply script (fails loudly on
+      # a drifted tree) + flag-table regeneration via the tree's own tools/flags/gen.py.
+      if grep -q "int cvec_combine" "$PREFIX/src/include/basalt/models/qwen4exp/options.hpp" 2>/dev/null; then
+        info "checking previously patched source"
+        ( cd "$PREFIX/src" && python3 tools/flags/gen.py --check ) || die "incomplete patch in $PREFIX/src; use a clean source checkout"
+        cmp -s "$HERE/$CVEC_PATCH/cvec.cu" "$PREFIX/src/src/models/qwen4exp/kernels/cvec.cu" || die "different cvec.cu in $PREFIX/src; inspect local edits or use a clean source checkout"
       else
-        shasum -a 256 --check "$HERE/config/patches/engine.sha256"
-      fi) || die "patched source verification failed"
-    cp "$HERE/config/Dockerfile.qwen4" "$PREFIX/src/Dockerfile.qwen4"
-    docker build -f "$PREFIX/src/Dockerfile.qwen4" --build-arg CUDA_TAG="$CUDA_TAG" -t "$IMAGE_TAG" "$PREFIX/src"
-    # NOTE: main's --version string still prints v0.7.3 (never bumped upstream);
-    # the image tag/sha is the identity.
+        info "applying cvec-separate patch"
+        ( cd "$PREFIX/src" && python3 "$HERE/$CVEC_PATCH/apply-cvec-separate.py" )
+      fi
+      local draft="$HERE/config/patches/dflash2-5090.patch"
+      if git -C "$PREFIX/src" apply --check "$draft" 2>/dev/null; then
+        info "applying four-row DFlash2 patch"
+        git -C "$PREFIX/src" apply "$draft"
+      elif ! git -C "$PREFIX/src" apply --reverse --check "$draft" 2>/dev/null; then
+        die "DFlash2 source differs from the pinned revision. Inspect $PREFIX/src or choose a fresh --prefix."
+      fi
+      info "checking the 13 patched files against the tested build"
+      (cd "$PREFIX/src" && python3 tools/flags/gen.py --check &&
+        if command -v sha256sum >/dev/null; then
+          sha256sum --check "$HERE/config/patches/engine.sha256"
+        else
+          shasum -a 256 --check "$HERE/config/patches/engine.sha256"
+        fi) || die "patched source verification failed"
+    fi
+    # Keep the source tree clean. Both variants use the same CUDA toolchain.
+    docker build -f "$HERE/config/Dockerfile.qwen4" --build-arg CUDA_TAG="$CUDA_TAG" \
+      --build-arg BUILD_JOBS="$BUILD_JOBS" -t "$IMAGE_TAG" "$PREFIX/src"
   }
   build_image
 else

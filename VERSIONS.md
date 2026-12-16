@@ -2,9 +2,30 @@
 
 [README](README.md) · [Performance and methods](benchmarks/README.md) · [Launcher](config/qwen4.sh)
 
+## P24 · Basalt v0.8.0
+
+Run `./install.sh --variant p24`. [The installer](install.sh) builds `basalt-qwen4:p24-0.8.0` from the following source. It uses container `basalt-qwen4-p24`, directory `~/basalt-stack-p24` and the shared model, CUDA and runtime settings documented below. The original stable variant occupies a separate directory.
+
+| Source | Exact Git commit |
+|---|---|
+| [Basalt v0.8.0](https://github.com/jesdga95/basalt/tree/bb70ebecd4fa0a0413aceaa42922f36b3fe810b7) | `bb70ebecd4fa0a0413aceaa42922f36b3fe810b7` |
+| [Ported customizations](config/patches/p24/production.patch) | `3193bac4b274c02b794860dfda432c7d6c214731` |
+| [P24](config/patches/p24/p24.patch) | `000857369845573143400fa1e2a20fd303ffe68b` |
+
+The last two commits are reconstructed locally by [prepare-p24.py](scripts/prepare-p24.py). It verifies both patch digests, both source trees and both Git commits. The final tree is `9ba2f37c5d05ece4d045d86b21754656a9d163f1`. Metrics may display the ten-character ID `0008573698` as the integer `8573698`.
+
+```bash
+git -C ~/basalt-stack-p24/src rev-parse HEAD 'HEAD^{tree}'
+python3 -B scripts/prepare-p24.py ~/basalt-stack-p24/src
+```
+
+The measured experimental binary had SHA-256 `bb2fdb0d3ce6bf73bb72dfc70c15c15afd8e08ce274d04121bae05eaea577772`. That build reused a CUDA builder and unchanged objects. This kit builds from source. The reference hash identifies the tested executable and may differ on a new toolchain. [Engineering notes and validation limits](docs/P24.md)
+
+## Stable Y
+
 The 14 December 2026 preset uses the four-row DFlash2 engine with the 4,160 MiB checkpoint pool. The API still identifies itself as Basalt `v0.7.3` across several revisions. Check the source revision, patches and binary when comparing machines.
 
-## What gets built
+### Stable source and shared components
 
 | Component | Reference |
 |---|---|
@@ -30,7 +51,7 @@ eba9e50324261b8769ac177c40e49f6af7c00c817f61d5835ff956f59f30c515  qwen4-35b-cvec
 6bfabe1f80c8814bfa6387515c7bfec6b7b8472ecca2d095ec05a9364f52cb81  dflash2-5090.patch
 ```
 
-Run the following from the kit checkout after a default source install.
+Run the following from the kit checkout after a stable Y source install.
 
 ```bash
 manifest="$PWD/config/patches/engine.sha256"

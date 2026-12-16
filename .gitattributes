@@ -1,0 +1,2 @@
+# Git patch context lines include a leading space even on empty lines.
+config/patches/p24/*.patch -text -whitespace
